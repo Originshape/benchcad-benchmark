@@ -14,6 +14,7 @@ Providers and the key each one reads (first name that is set wins):
 
     anthropic/<id>    ANTHROPIC_API_KEY (+ ANTHROPIC_WORKSPACE_ID for a key not scoped to a workspace)
     openai/<id>       OPENAI_API_KEY
+    zai/<id>          ZAI_API_KEY (Z.ai GLM Coding Plan)
     gemini/<id>       GEMINI_API_KEY, GOOGLE_API_KEY (the Gemini API); or Vertex AI
                       with GOOGLE_GENAI_USE_VERTEXAI=true and an express-mode
                       key in GOOGLE_API_KEY, else ADC with GOOGLE_CLOUD_PROJECT
@@ -275,6 +276,8 @@ class Provider:
 PROVIDERS: dict[str, Provider] = {
     "anthropic/":  Provider("anthropic", ("ANTHROPIC_API_KEY",)),
     "openai/":     Provider("openai_compat", ("OPENAI_API_KEY",)),
+    "zai/":        Provider("openai_compat", ("ZAI_API_KEY",),
+                            "https://api.z.ai/api/coding/paas/v4"),
     "gemini/":     Provider("gemini", ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
     "xai/":        Provider("openai_compat", ("XAI_API_KEY", "GROK_API_KEY"),
                             "https://api.x.ai/v1"),
