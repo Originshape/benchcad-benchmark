@@ -114,16 +114,29 @@ INPUT_POLICY = {
            # board with more than two (ECAD change 48); a 2-layer board has none.
            "allowed": [r"views/view_(top|bottom)(_obl_[ab])?\.png", r"views/view_inner[0-9]+\.png",
                        r"README\.md"], "png": True},
+    # T7 text2part: one written specification (prose and key parameters in mm),
+    # nothing else -- no drawing, no render, no 3-D.
+    "t7": {"required": ["spec.md"], "allowed": [r"spec\.md"], "png": False},
 }
 ASSEMBLY_TASKS = {"t2", "t4", "t5"}
-KIND_OF = {"t1": "part", "t2": "assembly", "t3": "part", "t4": "assembly", "t5": "assembly", "t6": "ecad"}
+KIND_OF = {"t1": "part", "t2": "assembly", "t3": "part", "t4": "assembly", "t5": "assembly", "t6": "ecad",
+           "t7": "part"}
+# A case's difficulty tier, easiest first (tools/text2part/README.md has the
+# rubric). Every T7 case carries one; the leaderboard scores each tier apart.
+DIFFICULTY = ("easy", "medium", "hard", "extreme")
+TIERED = {"t7"}
+# How much the input says. "full" (the default, and what a case without the
+# field is) states every dimension; "brief" states the function, the
+# dimensions that matter and the standards and relations the rest follows
+# from, and names under `pair` the full case of the same part (same gt).
+DETAIL = ("full", "brief")
 GT_FILE = {"part": "gt/gt.step", "assembly": "gt/gt.step", "ecad": "gt/gt_graph.json"}
 
 
 def task_prefix(env: str) -> str:
-    m = re.match(r"^(t[1-6])(_|$)", env)
+    m = re.match(r"^(t[1-7])(_|$)", env)
     if not m:
-        raise ValueError(f"env id does not start with t1..t6: {env}")
+        raise ValueError(f"env id does not start with t1..t7: {env}")
     return m.group(1)
 
 
@@ -425,12 +438,28 @@ def is_new_format(case_dir: Path) -> bool:
 def write_manifest(case_dir: Path, *, id: str, env: str, kind: str, source: dict,
                    family: str | None = None, generator: dict | None = None,
                    gates: dict | None = None, redaction: dict | None = None,
-                   synthetic: bool = False, notes: str = "") -> dict:
+                   synthetic: bool = False, notes: str = "",
+                   difficulty: str | None = None, complexity: dict | None = None,
+                   detail: str | None = None, pair: str | None = None) -> dict:
     """Write case.json from what is on disk: hashes every file under input/ and
-    gt/, and for assemblies lists the part types with their geometry class."""
+    gt/, and for assemblies lists the part types with their geometry class.
+    `difficulty` (DIFFICULTY) and `complexity` (measured numbers) are written
+    only when given: T7 has them, the other tasks' manifests are unchanged.
+    So are `detail` (DETAIL) and `pair`: a brief names the full case of its
+    part."""
     d = Path(case_dir)
+    if difficulty is not None and difficulty not in DIFFICULTY:
+        raise ValueError(f"difficulty {difficulty!r}: one of {', '.join(DIFFICULTY)}")
+    if detail is not None and detail not in DETAIL:
+        raise ValueError(f"detail {detail!r}: one of {', '.join(DETAIL)}")
+    if (detail == "brief") != (pair is not None):
+        raise ValueError("a brief names its full case under pair, and only a brief has a pair")
     m = {
         "format": FORMAT, "id": id, "env": env, "kind": kind, "family": family,
+        **({"difficulty": difficulty} if difficulty is not None else {}),
+        **({"detail": detail} if detail is not None else {}),
+        **({"pair": pair} if pair is not None else {}),
+        **({"complexity": complexity} if complexity is not None else {}),
         "units": "mm", "synthetic": synthetic, "source": source,
         "input": [{"path": str(p.relative_to(d)), "sha256": sha256(p)} for p in listing(d / "input")],
         "gt": [{"path": str(p.relative_to(d)), "sha256": sha256(p)} for p in listing(d / "gt")],
@@ -544,6 +573,31 @@ def check_case(case_dir: Path, *, deep: bool = False, res: int = 64) -> Report:
         E(f"kind {m['kind']!r}")
     elif m["kind"] != KIND_OF[tp]:
         E(f"{m['env']} must be kind={KIND_OF[tp]!r}")
+    if "difficulty" in m and m["difficulty"] not in DIFFICULTY:
+        E(f"difficulty {m['difficulty']!r}: one of {', '.join(DIFFICULTY)}")
+    elif tp in TIERED and "difficulty" not in m:
+        E(f"{m['env']} cases carry a difficulty ({', '.join(DIFFICULTY)}): "
+          f"tools/text2part/README.md says how it is assigned")
+    if m.get("detail", "full") not in DETAIL:
+        E(f"detail {m['detail']!r}: one of {', '.join(DETAIL)}")
+    elif (m.get("detail") == "brief") != ("pair" in m):
+        E("a brief (detail: brief) names its full case under pair, and only a brief has a pair")
+    elif "pair" in m:
+        # The brief and its full case are one part: the same gt, byte for byte.
+        full = d.parent / str(m["pair"])
+        if m["pair"] == m["id"] or not (full / "case.json").exists():
+            W(f"pair {m['pair']!r}: no such case beside this one; the leaderboard cannot pair them")
+        else:
+            try:
+                fm = json.loads((full / "case.json").read_text())
+            except ValueError as ex:
+                E(f"pair {m['pair']!r}: case.json: {ex}")
+            else:
+                if fm.get("detail", "full") != "full":
+                    E(f"pair {m['pair']!r} is not a full case")
+                if sorted((g["path"], g["sha256"]) for g in fm.get("gt", [])) != \
+                        sorted((g["path"], g["sha256"]) for g in m.get("gt", [])):
+                    E(f"pair {m['pair']!r}: its gt differs from this case's; a brief is the same part")
 
     # R1 files: everything listed exists with the right hash, nothing unlisted.
     for section, root in (("input", d / "input"), ("gt", d / "gt")):

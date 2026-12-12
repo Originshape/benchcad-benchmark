@@ -1,45 +1,118 @@
 {
- "_note": "$ per 1M tokens, list prices; input = uncached input (billed at the cache-write rate where the harness writes every prefix), cached = cache reads. An estimate: calls cut off by a timeout bill but record no usage. Only the exact model id (or a dated snapshot, <id>-YYYYMMDD) is priced; any other id is reported as price unknown.",
- "_long_context": "A model with a long_context entry is priced per request (each API call on its own): a request whose prompt (all its input tokens, cache reads and writes included) is over over_input_tokens pays the long_context rates for the whole request, the same columns as the base rates (input = the column named in _note). Records that carry tokens.per_call (harness 2.1 since 2026-11-04) are priced call by call; older records hold only per-case sums and are priced as an estimate (each call at the case's mean prompt size), labelled \"estimated: per-call sizes not recorded\". Models without a long_context entry have one price at every prompt length up to their context window.",
+ "_version": "2026-12-12",
+ "_note": "List prices per 1M tokens, in each entry's currency (USD unless it says). input = uncached input; cached = cache reads; cache_write = the cache-write rate at the cache lifetime the harness asks for (Anthropic: 1 hour, harness/run.py cache_control; OpenAI GPT-5.6+: the 30-minute default); output = output, reasoning included. A call that recorded its cache writes (tokens.per_call cache_write, harness 2.1 since 2026-12-12) pays the write rate on them and the input rate on the rest; a call from before that pays the write rate on all its uncached input, where the model has a cache_write rate (the harness writes every prefix it sends; the convention of this table until 2026-12-12). Standard tier: no batch, flex, priority or regional rates. Only the exact model id (or a dated snapshot, <id>-YYYYMMDD) is priced; any other id is reported as price unknown. Calls that failed or sent no usage (tokens.calls_usage_unknown) may have billed tokens that are not counted: the cost is then a lower bound, and the report says so.",
+ "_long_context": "A model with a long_context entry is priced per request (each API call on its own): a request whose prompt (all its input tokens, cache reads and writes included) is over over_input_tokens pays the long_context rates for the whole request, the same columns as the base rates. Records that carry tokens.per_call (harness 2.1 since 2026-11-04) are priced call by call; older records hold only per-case sums and are priced as an estimate (each call at the case's mean prompt size), labelled \"estimated: per-call sizes not recorded\". Models without a long_context entry have one price at every prompt length up to their context window.",
+ "_dates": "A model whose price changes on a date has a list of prices, each with from and/or until (YYYY-MM-DD, inclusive, UTC). A record is priced at the one in effect on the day its episode started (started_at; else its results file's start; else the last in the list). A day no price covers is price unknown, never the nearest price.",
+ "_fx": {
+  "INR": {"per_usd": 93.77, "date": "2026-11-12",
+          "source": "FBIL USD/INR reference rate of 2026-11-12, as listed at https://clarityupsc.com/live-economic-data/rupee-dollar/ (read 2026-12-12; a secondary listing, no later FBIL figure was found). Prices stay in their own currency in the records; this one rate converts them for the leaderboard's USD columns. Set it again from https://www.fbil.org.in at each release of this table."}
+ },
+ "_crosscheck": {
+  "genai_prices": "v0.3.0",
+  "genai_prices_url": "https://raw.githubusercontent.com/pydantic/genai-prices/{ref}/prices/new_data/v2/data.json",
+  "litellm": "04f1b9478b7c52c3eb44930ea54b8b4d72d74a9f",
+  "litellm_url": "https://raw.githubusercontent.com/BerriAI/litellm/{ref}/model_prices_and_context_window.json",
+  "how": "uv run tools/check_prices.py compares every USD price here with these two pinned price tables; run it before each release of this table, with the refs moved to the releases read."
+ },
  "_sources": {
-  "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing (Model pricing; Long context pricing), read 2026-11-04: Claude Haiku 5.5 is priced by prompt length, over 100,000 tokens (cache reads and writes included) every rate is 5x; Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 keep standard pricing across their 1M context window.",
-  "openai": "https://developers.openai.com/api/docs/pricing (Standard), read 2026-11-04: gpt-6-astra short context <= 272K input tokens, long context > 272K: input 10 -> 20, 30m cache write 12.50 -> 25, cached input 1 -> 2, output 50 -> 75 per 1M tokens."
+  "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing (Model pricing; Long context pricing), read 2026-12-12: base input, 5-minute and 1-hour cache writes, cache hits, output. Opus 5.5 $4 / $5 / $8 / $0.20 / $20; Sonnet 5.5 $2 / $2.50 / $4 / $0.10 / $10; Fable 5.1 $10 / $12.50 / $20 / $0.25 / $50; Haiku 5.5 $0.10 / $0.125 / $0.20 / $0.01 / $0.50, and over 100,000 prompt tokens (cache reads and writes included) $0.50 / $0.625 / $1 / $0.05 / $2.50. Until 2026-12-12 this table held Opus 5.5 at $5 (the 5-minute write rate; the harness writes 1-hour caches), Sonnet 5.5's cache hits at $0.20 and Haiku 5.5's input at its base rate.",
+  "openai": "https://developers.openai.com/api/docs/pricing (Standard), read 2026-12-12: gpt-6-astra up to 272K input tokens: input $10, 30-minute cache write $12.50, cached input $1, output $50; over 272K: $20 / $25 / $2 / $75.",
+  "google": "https://aistudio.google.com/docs/pricing (Standard), read 2026-12-12: gemini-3.1-pro-preview up to 200k prompt tokens: input $2, context caching $0.20, output (thinking included) $12; over 200k: $4 / $0.40 / $18. gemini-3.8-flash: $0.75 / $0.075 / $3.75 through 2026-12-31, and $1.50 / $0.15 / $7.50 from 2027-01-01. Implicit caching: no storage charge.",
+  "zai": "https://docs.z.ai/guides/overview/pricing, read 2026-12-12: GLM-5.4 input $1.40, cached input $0.26 (storage limited-time free), output $4.40. The GLM Coding Plan (zai-coding) is a subscription, not per token.",
+  "sarvam": "https://docs.sarvam.ai/api-reference-docs/getting-started/pricing, read 2026-12-12: sarvam-105b Rs 10 input / Rs 0.25 cached / Rs 25 output per 1M tokens, excluding GST, the same on every plan; introductory \"through the end of 2026\", and no price from 2027 is published. https://docs.sarvam.ai/changelog/2026/10/10.md had Rs 15 / Rs 5 / Rs 60 on 2026-10-10; the day the introductory price began is not given, so no earlier price is entered here."
  },
  "openai/gpt-6-astra": {
-  "input": 12.5,
+  "input": 10.0,
+  "cache_write": 12.5,
   "cached": 1.0,
   "output": 50.0,
+  "read": "2026-12-12",
   "long_context": {
    "over_input_tokens": 272000,
-   "input": 25.0,
+   "input": 20.0,
+   "cache_write": 25.0,
    "cached": 2.0,
    "output": 75.0
   }
  },
  "anthropic/claude-opus-5-5": {
-  "input": 5.0,
+  "input": 4.0,
+  "cache_write": 8.0,
   "cached": 0.2,
-  "output": 20.0
+  "output": 20.0,
+  "read": "2026-12-12"
  },
  "anthropic/claude-fable-5-1": {
-  "input": 20.0,
+  "input": 10.0,
+  "cache_write": 20.0,
   "cached": 0.25,
-  "output": 50.0
+  "output": 50.0,
+  "read": "2026-12-12"
  },
  "anthropic/claude-sonnet-5-5": {
-  "input": 4.0,
-  "cached": 0.2,
-  "output": 10.0
+  "input": 2.0,
+  "cache_write": 4.0,
+  "cached": 0.1,
+  "output": 10.0,
+  "read": "2026-12-12"
  },
  "anthropic/claude-haiku-5-5": {
   "input": 0.1,
+  "cache_write": 0.2,
   "cached": 0.01,
   "output": 0.5,
+  "read": "2026-12-12",
   "long_context": {
    "over_input_tokens": 100000,
    "input": 0.5,
+   "cache_write": 1.0,
    "cached": 0.05,
    "output": 2.5
   }
- }
+ },
+ "gemini/gemini-3.1-pro-preview": {
+  "input": 2.0,
+  "cached": 0.2,
+  "output": 12.0,
+  "read": "2026-12-12",
+  "long_context": {
+   "over_input_tokens": 200000,
+   "input": 4.0,
+   "cached": 0.4,
+   "output": 18.0
+  }
+ },
+ "gemini/gemini-3.8-flash": [
+  {
+   "until": "2026-12-31",
+   "input": 0.75,
+   "cached": 0.075,
+   "output": 3.75,
+   "read": "2026-12-12"
+  },
+  {
+   "from": "2027-01-01",
+   "input": 1.5,
+   "cached": 0.15,
+   "output": 7.5,
+   "read": "2026-12-12"
+  }
+ ],
+ "zai/glm-5.4": {
+  "input": 1.4,
+  "cached": 0.26,
+  "output": 4.4,
+  "read": "2026-12-12"
+ },
+ "sarvam/sarvam-105b": [
+  {
+   "until": "2026-12-31",
+   "currency": "INR",
+   "input": 10.0,
+   "cached": 0.25,
+   "output": 25.0,
+   "read": "2026-12-12",
+   "note": "introductory, through the end of 2026; the price from 2027 is not published"
+  }
+ ]
 }

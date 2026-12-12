@@ -34,9 +34,10 @@ The rule, per (model, effort):
   look at, not a reportable score.
 
 Also per effort: mean $ per case (tools/prices.json, list prices of that exact
-model id, an estimate; "price unknown" for any other id; a model priced by
-prompt length is priced per request from tokens.per_call, and records without it
-are a labelled estimate), mean input / output tokens per case without the
+model id on the day each episode started, an estimate; "price unknown" for any
+other id; a model priced by prompt length is priced per request from
+tokens.per_call, and records without it are a labelled estimate; cache writes
+at the cache-write rate where the record has them), mean input / output tokens per case without the
 replies the harness discarded and asked again for (reported apart as
 discarded_*), median wall-clock per case.
 """
@@ -106,50 +107,133 @@ def prices() -> dict:
     return json.loads(p.read_text()) if p.exists() else {}
 
 
-def price_of(model: str | None, table: dict) -> dict | None:
+def in_effect(price, day: str | None = None) -> dict | None:
+    """The price of `price` (one, or a list of dated ones: from / until,
+    YYYY-MM-DD inclusive) on `day`; with no day, the last of the list. None
+    when no price covers the day: a price is never carried past its dates."""
+    if price is None:
+        return None
+    if isinstance(price, dict):
+        price = [price]
+    if not price:
+        return None
+    if not day:
+        return price[-1]
+    for p in price:
+        if (not p.get("from") or p["from"] <= day) and (not p.get("until") or day <= p["until"]):
+            return p
+    return None
+
+
+def price_of(model: str | None, table: dict, day: str | None = None) -> dict | None:
     """The list price of this exact model id (or a dated snapshot of it,
-    <id>-YYYYMMDD), else None: a price is never borrowed from another model."""
+    <id>-YYYYMMDD) on `day`, else None: a price is never borrowed from another
+    model, nor from another day."""
     if not model or model.startswith("_"):
         return None
     if model in table:
-        return table[model]
+        return in_effect(table[model], day)
     m = re.fullmatch(r"(.+)-\d{8}", model)
-    return table.get(m.group(1)) if m else None
+    return in_effect(table.get(m.group(1)), day) if m else None
+
+
+def record_day(rec: dict, started: str | None = None) -> str | None:
+    """The UTC day the record's episode started (started_at), else the day
+    of its results file's start (harness/run.py `started`, YYYYmmdd-HHMMSS,
+    local time), else None."""
+    s = rec.get("started_at")
+    if isinstance(s, str) and len(s) >= 10:
+        return s[:10]
+    m = re.match(r"(\d{4})(\d{2})(\d{2})-", str(started or ""))
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
 
 ESTIMATED = "estimated: per-call sizes not recorded"
 
 
-def _call_usd(p: dict, inp: float, cached: float, out: float) -> float:
-    """One request at its tier: a prompt over long_context.over_input_tokens (all
-    its input, cache reads and writes included) pays the long-context rates for
-    the whole request (tools/prices.json, _long_context)."""
+def _call_usd(p: dict, inp: float, cached: float, out: float, write: float | None = None) -> float:
+    """One request at its tier, in the price's currency: a prompt over
+    long_context.over_input_tokens (all its input, cache reads and writes
+    included) pays the long-context rates for the whole request
+    (tools/prices.json, _long_context). `write`: the request's cache writes,
+    at the cache_write rate, the rest of the uncached input at the input rate;
+    None (a record from before writes were recorded): all the uncached input
+    at the cache_write rate when the model has one (tools/prices.json, _note)."""
     lc = p.get("long_context")
     r = lc if lc and inp > lc["over_input_tokens"] else p
-    return (max(0.0, inp - cached) * r["input"] + cached * r["cached"] + out * r["output"]) / 1e6
+    w_rate = r.get("cache_write", r["input"])
+    if write is None:
+        uncached_rate, write = w_rate, 0.0
+    else:
+        uncached_rate = r["input"]
+    uncached = max(0.0, inp - cached - write)
+    return (uncached * uncached_rate + write * w_rate + cached * r["cached"] + out * r["output"]) / 1e6
 
 
-def usd_of(model: str, tok: dict, table: dict) -> tuple[float | None, str | None]:
-    """(the case's list-price $, None) when its calls' sizes are recorded
-    (tokens.per_call) or the model has one price at every prompt length;
-    (an estimate, ESTIMATED) for a tiered model whose record holds only per-case
-    sums: each call at the case's mean prompt size. (None, None): no price."""
-    p = price_of(model, table)
+def cost_of(p: dict | None, tok: dict) -> dict:
+    """The list-price cost of one record's calls in the price's currency:
+    {"cost", "estimated", "lower_bound"}. cost None: no price. estimated: a
+    tiered model whose record holds only per-case sums (each call at the
+    case's mean prompt size). lower_bound: some calls failed or sent no usage
+    (tokens.calls_usage_unknown), and what they billed is not in it."""
+    out = {"cost": None, "estimated": False, "lower_bound": bool((tok or {}).get("calls_usage_unknown"))}
     if not p or not tok:
-        return None, None
+        return out
     calls = tok.get("per_call")
     if calls:
-        return sum(_call_usd(p, c.get("input", 0) or 0, c.get("cached", 0) or 0, c.get("output", 0) or 0)
-                   for c in calls), None
-    inp, cached, out = (tok.get(k, 0) or 0 for k in ("input", "cached", "output"))
+        out["cost"] = sum(_call_usd(p, c.get("input", 0) or 0, c.get("cached", 0) or 0, c.get("output", 0) or 0,
+                                    c.get("cache_write"))
+                          for c in calls if "output" in c)
+        return out
+    inp, cached, outp = (tok.get(k, 0) or 0 for k in ("input", "cached", "output"))
     n = tok.get("calls") or 0
     if not p.get("long_context") or not n:
-        return _call_usd({k: v for k, v in p.items() if k != "long_context"}, inp, cached, out), None
-    return n * _call_usd(p, inp / n, cached / n, out / n), ESTIMATED
+        out["cost"] = _call_usd({k: v for k, v in p.items() if k != "long_context"}, inp, cached, outp)
+        return out
+    out["cost"] = n * _call_usd(p, inp / n, cached / n, outp / n)
+    out["estimated"] = True
+    return out
 
 
-def usd(model: str, tok: dict, table: dict) -> float | None:
-    return usd_of(model, tok, table)[0]
+def usd_of(model: str, tok: dict, table: dict, day: str | None = None) -> tuple[float | None, str | None]:
+    """(the case's list-price cost, None) when its calls' sizes are recorded
+    (tokens.per_call) or the model has one price at every prompt length;
+    (an estimate, ESTIMATED) for a tiered model whose record holds only per-case
+    sums: each call at the case's mean prompt size. (None, None): no price.
+    In the price's currency: USD for every model tools/prices.json prices in
+    USD (to_usd converts the others)."""
+    c = cost_of(price_of(model, table, day), tok)
+    return c["cost"], (ESTIMATED if c["estimated"] else None)
+
+
+def usd(model: str, tok: dict, table: dict, day: str | None = None) -> float | None:
+    return usd_of(model, tok, table, day)[0]
+
+
+def to_usd(amount: float | None, currency: str, fx: dict | None) -> float | None:
+    """`amount` of `currency` in USD at the price table's one rate
+    (tools/prices.json _fx: {currency: {per_usd, date, source}}); None when
+    the table has no rate for it."""
+    if amount is None:
+        return None
+    if currency == "USD":
+        return amount
+    rate = ((fx or {}).get(currency) or {}).get("per_usd")
+    return amount / rate if rate else None
+
+
+def tokens_kept(tok: dict) -> dict:
+    """One definition of a record's tokens, for every report: input and
+    output without the replies the harness discarded and asked again for
+    (they are billed, so they stay in the cost, and are reported apart as
+    discarded_*). The input of a discarded call is known only where
+    tokens.per_call is recorded."""
+    pc = tok.get("per_call") or []
+    d_in = sum(c.get("input", 0) or 0 for c in pc if c.get("discarded"))
+    d_out = tok.get("output_discarded", 0) or 0
+    return {"input": (tok.get("input", 0) or 0) - d_in, "output": (tok.get("output", 0) or 0) - d_out,
+            "discarded_input": d_in, "discarded_output": d_out,
+            "discarded_calls": tok.get("calls_discarded", 0) or 0}
 
 
 def expected_cases(dataset: Path | None) -> dict[str, set[str]] | None:
@@ -216,7 +300,8 @@ def summarize(files: list[Path], dataset: Path | None = None, n_core: int | None
             # rep (harness/run.py writes one record per case per file).
             rep = rec.get("rep", d.get("rep"))
             g["cases"].setdefault(key, {}).setdefault(
-                rep if rep is not None else f"file {Path(f).name}", []).append(rec)
+                rep if rep is not None else f"file {Path(f).name}", []).append(
+                    {**rec, "_day": record_day(rec, d.get("started"))})     # the day it is priced at
     out = []
     for (model, effort), g in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
         keys = set(g["cases"])
@@ -238,19 +323,16 @@ def summarize(files: list[Path], dataset: Path | None = None, n_core: int | None
                     else:
                         why_rep = why_r
                     tok = r.get("tokens") or {}
-                    c, est = usd_of(model, tok, table)     # billed: discarded replies cost money too
+                    c, est = usd_of(model, tok, table, r["_day"])     # billed: discarded replies cost money too
                     if c is not None:
                         costs.append(c); estimated += bool(est)
                     # Replies the harness discarded and asked again for are not in the
                     # token means (since 2.1 they do not count toward the budget either);
-                    # they are reported apart, as discarded_*. Input of a discarded call
-                    # is known only where tokens.per_call is recorded.
-                    pc = tok.get("per_call") or []
-                    d_in = sum(c_.get("input", 0) or 0 for c_ in pc if c_.get("discarded"))
-                    d_out = tok.get("output_discarded", 0) or 0
-                    tin.append((tok.get("input", 0) or 0) - d_in)
-                    tout.append((tok.get("output", 0) or 0) - d_out)
-                    din.append(d_in); dout.append(d_out); dcalls.append(tok.get("calls_discarded", 0) or 0)
+                    # they are reported apart, as discarded_* (tokens_kept).
+                    k = tokens_kept(tok)
+                    tin.append(k["input"]); tout.append(k["output"])
+                    din.append(k["discarded_input"]); dout.append(k["discarded_output"])
+                    dcalls.append(k["discarded_calls"])
                     if r.get("seconds"):
                         secs.append(float(r["seconds"]))
                 if got:

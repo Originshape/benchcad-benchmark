@@ -78,7 +78,7 @@ class Task:
     id: str
     kind: str                 # part | assembly | ecad -- selects the verifier
     submission: str
-    given: str                # nothing_3d | purchased_parts_step | all_parts_step | renders_only
+    given: str                # nothing_3d | purchased_parts_step | all_parts_step | renders_only | text_spec
     inputs: tuple[str, ...]
     renderer: str            # none | shared -- whether the reference renderer is injected
     inject: tuple[str, ...]   # extra assets the sandbox injects
@@ -99,7 +99,7 @@ class Task:
     band_exclude_families: list[str]
     band_exclude_cases: list[str]
     band_exclude_reason: str
-    source_repo: str          # drawings | parametric | ecad -- what the cases are made from
+    source_repo: str          # drawings | parametric | ecad | text -- what the cases are made from
     split: str                # open | heldout -- mixing them contaminates, irreversibly
     # Headline metric and its pose handling. Declared, never inferred from the
     # task id or the case directory; omitted means legacy. See METRICS above.
@@ -118,6 +118,7 @@ class Task:
         "purchased_parts_step": "model the made-to-print parts from drawings + place; purchased parts taken as supplied",
         "all_parts_step": "placement only -- every part's geometry is supplied, modelling is not measured",
         "renders_only": "recover schematic connectivity from renders of the assembled board (a graph, not geometry)",
+        "text_spec": "model the part from a written specification alone -- no drawing, no image, no 3-D",
     }
 
     @property

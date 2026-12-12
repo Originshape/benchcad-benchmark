@@ -1,0 +1,14 @@
+{
+ "source": "written for this repository",
+ "name": "One-piece I-beam connecting rod",
+ "license": "the repository's own terms",
+ "brief_of": "case19",
+ "files": {
+  "reference_program": "provenance/reference.py",
+  "derivation": "provenance/derivation.md"
+ },
+ "changes": [
+  "input/spec.md: a brief of case19's part, written for this repository",
+  "gt/gt.step and provenance/reference.py: case19's, byte for byte"
+ ]
+}

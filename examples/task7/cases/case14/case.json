@@ -1,0 +1,54 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case14",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "hard",
+ "complexity": {
+  "faces": 71,
+  "edges": 194,
+  "surfaces": {
+   "cone": 1,
+   "cylinder": 32,
+   "plane": 38
+  },
+  "spec_numbers": 210,
+  "spec_words": 1360
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "5bf5bdd27b82eb7f2be0f54f37b3e4614bf7999d0c8244e427858c26b589c98a"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "8607f6342a67a08266eb61fdfd9a9cf7ae1134756231048a3343a375fc78844e"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "NEMA 23 motor mounting bracket. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

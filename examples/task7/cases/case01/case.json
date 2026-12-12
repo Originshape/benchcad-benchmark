@@ -1,0 +1,52 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case01",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "easy",
+ "complexity": {
+  "faces": 14,
+  "edges": 36,
+  "surfaces": {
+   "plane": 14
+  },
+  "spec_numbers": 15,
+  "spec_words": 129
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "a3c60d2cecbbbf809a67a807516c843ce4629b4fb99107f065d62500613b170f"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "047f1890076e5ae32068150456341a704f23fc04aae6ed40905d00ff3c09d80f"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "five-tiered front step. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

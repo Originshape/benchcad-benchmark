@@ -1,0 +1,54 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case13",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "hard",
+ "complexity": {
+  "faces": 44,
+  "edges": 110,
+  "surfaces": {
+   "cone": 4,
+   "cylinder": 12,
+   "plane": 28
+  },
+  "spec_numbers": 179,
+  "spec_words": 1260
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "6800808cd8af53c718b009a63ca550ff2194b6b6a7fc52163f1f62899741a317"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "8e9e1e204be1bec28e310ef15b8ea83bccb459c4e1225b79aef48c57f55a24b0"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "pillow-block bearing housing. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

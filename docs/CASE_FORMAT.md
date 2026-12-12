@@ -59,6 +59,14 @@ are in the repo. The only cases in git are the synthetic fixtures under
 another party carries no internal case numbers in paths, ids or file names;
 provenance lives in `case.json.source`.
 
+T7 manifests also carry `difficulty` (easy, medium, hard or extreme; the rubric
+is in `tools/text2part/README.md`) and `complexity`, the measured numbers behind
+the tier. A T7 brief describes a part that already has a full case, by its
+function, the dimensions that matter and the standards and relations the rest
+follows from. Its manifest says `detail: brief` and names that full case, in
+the same directory, under `pair`. The checker requires the two to have the same
+`gt/`, byte for byte. A case without `detail` is a full case.
+
 ## What is shared vs per case
 
 Everything a task shares -- `TASK.md` (the prompt), `task.toml` (the
@@ -121,6 +129,7 @@ renders of the reference that have no PDF source.
 | T4 | `views.png`, `parts/<id>_alone.png` + `parts/<id>_in_assembly.png` for every part type, `bom.json` (no 3-D supplied) | `parts/<id>.step` for every part type, `instances.json`, `views.json` |
 | T5 | `drawing.pdf`, `bom.json`, `part_drawings/<id>.pdf`, `step_files/<id>.step` (de-posed) | `parts/<id>.step` for every drawing part, `instances.json` |
 | T6 | `views/view_{top,bottom}[_obl_{a,b}].png`, `views/view_inner<n>.png` per inner copper layer (none on a 2-layer board), `README.md` | `gt_graph.json` instead of `gt.step` (kind `ecad`) |
+| T7 | `spec.md` (its text is also the first message: task.toml `inline`) | – |
 
 T3/T4 renders follow one rule: of the four views in `views.png` only the
 top-right one, from direction (1,1,1), is exact; the other three are rendered

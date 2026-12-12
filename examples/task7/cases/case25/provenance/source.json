@@ -1,0 +1,14 @@
+{
+ "source": "written for this repository",
+ "name": "Hydraulic manifold block with a cartridge-valve cavity",
+ "license": "the repository's own terms",
+ "brief_of": "case20",
+ "files": {
+  "reference_program": "provenance/reference.py",
+  "derivation": "provenance/derivation.md"
+ },
+ "changes": [
+  "input/spec.md: a brief of case20's part, written for this repository",
+  "gt/gt.step and provenance/reference.py: case20's, byte for byte"
+ ]
+}

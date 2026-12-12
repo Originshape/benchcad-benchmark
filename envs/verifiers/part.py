@@ -55,11 +55,44 @@ def score(case_dir: Path, step: Path, task=None) -> dict:
     r = score_part_v1(gt, Path(step),
                       orientation=_verify_field(task, "orientation", "pinned"),
                       pose_mode=_verify_field(task, "pose_mode", "expert-fit"))
+    if _verify_field(task, "size_diagnostics", False):
+        r = {**r, **size_columns(gt, Path(step))}
     return {**out, **r}
+
+
+def size_columns(gt: Path, step: Path) -> dict:
+    """Absolute size, which part_v1 does not charge (each side is normalised on
+    its own bounding box), as diagnostic columns -- declared per task
+    (`[verify] size_diagnostics`, T7: a specification in mm makes size part of
+    the task). Candidate over reference: `volume_ratio`, and `extent_ratios`
+    for the bounding-box extents sorted smallest first, so the orientation the
+    candidate was built in does not enter. Analytic (OCC GProp and the optimal
+    box of an unmeshed shape), never in the headline."""
+    from envs.common.part_metric import fresh_shape
+    from envs.geom.oom import OOM_ERRORS
+
+    def measure(p: Path):
+        s = fresh_shape(p)
+        vol = sum(float(x.Volume()) for x in s.Solids())
+        bb = s.BoundingBox()            # optimal box (BRepBndLib AddOptimal); no mesh on a fresh shape
+        return vol, sorted((bb.xlen, bb.ylen, bb.zlen))
+    try:
+        gv, ge = measure(gt)
+        cv, ce = measure(step)
+        return {"volume_ratio": cv / gv,
+                "extent_ratios": [c / g if g > 0 else None for c, g in zip(ce, ge)]}
+    except OOM_ERRORS:                                       # infrastructure, never a score
+        raise
+    except Exception as exc:                                 # noqa: BLE001
+        return {"size_error": f"{type(exc).__name__}: {exc}"}
 
 
 def fmt(r: dict) -> str:
     if r.get("metric") == "part_v1":
         from envs.common.part_metric import fmt as _fmt
-        return _fmt(r)
+        s = _fmt(r)
+        if "volume_ratio" in r:
+            ext = ", ".join("-" if e is None else f"{e:.4f}" for e in r["extent_ratios"])
+            s += f"\nsize (not in the score): volume x{r['volume_ratio']:.4f}, extents x[{ext}]"
+        return s
     return f"IoU={r['iou']:.4f}"

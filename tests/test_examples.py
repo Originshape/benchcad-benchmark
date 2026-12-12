@@ -1,4 +1,4 @@
-"""End-to-end tests of tests/fixtures/t1..t6 -- touching no benchmark data.
+"""End-to-end tests of tests/fixtures/t1..t7 -- touching no benchmark data.
 
 Isolation is the whole point of this file: `envs/*/cases` is a gitignored
 symlink to data outside the repo, so any test that needs a real case skips or

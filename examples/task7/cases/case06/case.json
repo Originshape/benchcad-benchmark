@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case06",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "medium",
+ "complexity": {
+  "faces": 8,
+  "edges": 18,
+  "surfaces": {
+   "cylinder": 6,
+   "plane": 2
+  },
+  "spec_numbers": 6,
+  "spec_words": 97
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "179827eee0c1e41bcd87e9435a5162c860c003b57f3ae6cfa6900a721ae5a3c0"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "69d3d199153418476ac218fcfae36e1bd812293584ba62dc2c33fd2f0d11ee41"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "round mounting flange. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

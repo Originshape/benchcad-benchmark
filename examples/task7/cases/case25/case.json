@@ -1,0 +1,60 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case25",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "detail": "brief",
+ "pair": "case20",
+ "complexity": {
+  "faces": 84,
+  "edges": 152,
+  "surfaces": {
+   "cone": 1,
+   "cylinder": 32,
+   "plane": 51
+  },
+  "spec_numbers": 22,
+  "spec_words": 470
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "5872f7284f6d88cfe4257762f365157c3ac7367605dd1aa29cb2bb269d5e274b"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "3cb3630badf2ebc7f62633da239d67cb8e665d5c5a123f02097c5268b672f196"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "rebuilds": {
+    "opus": 1.0,
+    "sonnet": 1.0
+   },
+   "admit_at": 0.99,
+   "how": "two independent CadQuery rebuilds from input/spec.md (the brief) alone, by two different models, neither of which saw the reference program, its STEP or case20's full text, each scored against gt/gt.step; the score is the lower of the two"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "Hydraulic manifold block with a cartridge-valve cavity: the brief of case20, the same part. Text written for this repository: see provenance/ and examples/task7/README.md."
+}

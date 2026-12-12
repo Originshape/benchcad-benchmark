@@ -26,6 +26,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -436,6 +437,11 @@ class Result:
     stdout: str
     stderr: str
     images: list = field(default_factory=list)
+    # Wall seconds of the program itself (container start to exit), and of
+    # the wait for an exec slot before it (EXEC_GATE): sandbox time, kept
+    # apart from the model's time in the record (harness/run.py `time`).
+    seconds: float = 0.0
+    wait_seconds: float = 0.0
 
     @property
     def ok(self) -> bool:
@@ -916,8 +922,10 @@ class Sandbox:
             env = {**{k: v for k, v in os.environ.items() if not is_secret_env(k)},
                    "PYTHONPATH": os.pathsep.join(
                        [str(self.dir), os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)}
+        queued = time.perf_counter()
         if EXEC_GATE is not None:
             EXEC_GATE.acquire()
+        began = time.perf_counter()
         try:
             # Through temporary files, not a pipe the parent buffers whole: a program that prints without
             # stopping (or cats a device) would otherwise be held in the host's memory in full before the
@@ -933,6 +941,7 @@ class Sandbox:
                                capture_output=True, timeout=60)
             rc, out, err = -1, b"", f"timeout after {timeout}s".encode()
         finally:
+            ended = time.perf_counter()
             if EXEC_GATE is not None:
                 EXEC_GATE.release()
         now = self._snapshot()
@@ -946,7 +955,8 @@ class Sandbox:
         # Up to a megabyte of each stream is kept here; what the model sees
         # of it is the episode's decision (_limit_output, Terminus 2's rule).
         res = Result(rc, out.decode(errors="replace")[-1_000_000:],
-                     err.decode(errors="replace")[-1_000_000:], fresh)
+                     err.decode(errors="replace")[-1_000_000:], fresh,
+                     seconds=round(ended - began, 2), wait_seconds=round(began - queued, 2))
         res.images = self._log(code, res)
         return res
 

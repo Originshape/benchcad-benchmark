@@ -1,0 +1,14 @@
+{
+ "source": "written for this repository",
+ "name": "Closed centrifugal pump impeller",
+ "license": "the repository's own terms",
+ "brief_of": "case17",
+ "files": {
+  "reference_program": "provenance/reference.py",
+  "derivation": "provenance/derivation.md"
+ },
+ "changes": [
+  "input/spec.md: a brief of case17's part, written for this repository",
+  "gt/gt.step and provenance/reference.py: case17's, byte for byte"
+ ]
+}

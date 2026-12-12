@@ -15,6 +15,7 @@ by voxels, surfaces and renders. No LLM judge anywhere.
 | T4 | four views of a mechanism + two sheets per part (alone / in place), no 3-D | every part **and** the assembly | `avg_part × asm_v1` |
 | T5 | five part drawings + sixteen supplied STEPs + the assembly drawing | the five parts **and** the assembly | `avg_part × asm_v1` |
 | T6 | six renders of an assembled PCB | the terminal-net graph | `ecad_v2` |
+| T7 | a written specification (`spec.md`, also in the first message); no image is shown, not even the PNGs its own code writes | the part | `part_v1`, orientation free; `volume_ratio` / `extent_ratios` beside it. A separate track, not in Core |
 
 `part_v1 = 0.5 iou_term + 0.3 surf_f1 + 0.2 pix_fg`; `asm_v1` is a per-part-type
 leave-one-out voxel IoU gain; `avg_part` is `part_v1` of each submitted part against
@@ -74,7 +75,8 @@ used that many output tokens, thinking included, input not counted, nor a
 reply the harness threw away and asked again for (checked between calls, never
 inside one; every observation shows what is left);
 `--token-budget 0` runs with none. The run writes one JSON with a record per case (headline
-`score`, the diagnostic columns, tokens, seconds), and `work/<run>/` keeps
+`score`, the diagnostic columns, and the case's tokens and time: see
+[What a record says about cost and time](#what-a-record-says-about-cost-and-time)), and `work/<run>/` keeps
 every case's working directory and transcript; `summarize.py` prints the
 per-case table, the mean per task and the mean of the task means, with the
 count of scored cases next to every mean.
@@ -116,8 +118,8 @@ of the model's rounds -- three failed calls in a row, or ten in one episode, end
 the case as an error that `--resume` re-runs), the image handling (every image kept, at
 most 2000 px from its first request on, and sent in the same bytes on every later request,
 so each request is the previous one plus the new turns) and prompt caching (OpenAI's automatic prefix cache,
-Anthropic's top-level `cache_control`); every usage record carries the call's
-seconds. Scoring runs in child processes from a separate pool, so a slow score
+Anthropic's top-level `cache_control`); every call's sizes and seconds are
+in the record (`tokens.per_call`). Scoring runs in child processes from a separate pool, so a slow score
 never holds an episode. Images go to OpenAI at `detail: high`. Every provider
 speaks the same text-and-images protocol, so scores compare across vendors.
 
@@ -143,6 +145,41 @@ Budget for the full contract: a part case is tens of thousands of input
 tokens per round (cached after round one); an assembly case starts at 12–20
 images per round. Reckon on a few dollars per part case and around ten per
 assembly case at 40 rounds (2.1-beta); at 60 rounds reckon on more.
+
+## What a record says about cost and time
+
+Every record says when its episode ran, what it used and where its time went.
+The leaderboard's cost, token and time columns are computed from these fields
+([`docs/METRICS.md`](METRICS.md#cost-tokens-and-time)).
+
+- `started_at`, `finished_at`: UTC. The start day picks the price the episode is
+  costed at.
+- `seconds`: the episode's wall time. `time` splits it:
+  - `model`: the calls that answered.
+  - `failed_calls`: attempts that failed.
+  - `waits`: the harness's sleeps before asking again (429s and backoff).
+  - `sandbox`, `sandbox_wait`: running the model's programs, and queueing for an execution slot.
+  - `other`: staging and bookkeeping.
+
+  Only `model` is the model's own time, and it depends on the network and the provider's load.
+- `waits`: what the harness did between calls. `rate_limit_waits` and their
+  seconds, `stalls` (silent streams asked again), `transient_retries`,
+  `no_fence_retries` and `backoff_s`.
+- `rounds_played`, `summaries`: the rounds the model played and the context summaries made.
+- `tokens`:
+  - Sums over the calls that reported usage: `input`, `cached`, `output` and
+    `cache_write`. `reasoning` is the thinking inside `output`, where the
+    provider reports it, over `reasoning_calls` of the `calls`.
+  - `calls_failed`, `calls_usage_unknown`: calls that failed, or sent no usage.
+    A call whose size is unknown makes the case's cost a lower bound.
+  - `output_discarded`, `calls_discarded`: replies the harness threw away and
+    asked again for. They are billed, but not counted in the token budget.
+  - `truncated_replies`: replies cut off at the output ceiling.
+  - `provider_cost_usd`: what OpenRouter or xAI said the calls cost.
+  - `per_call`: each call's sizes, reasoning, seconds and state.
+- `prior_attempts`: earlier attempts at the case that ended in an API or
+  infrastructure error and were run again by `--resume`. Each one keeps its
+  times, its tokens and its error. Their spend counts in the run's spend, not in the score.
 
 ## Check your setup before you spend anything
 
@@ -174,6 +211,160 @@ The interface a model sees — the prompt, the tools, the round protocol — is
 To run an existing agent CLI (Claude Code, Codex, Gemini CLI, mini-swe-agent, OpenHands) instead, with
 no round cap and the 500k budget metered at the model API, use the **Customized harness** track:
 [`own_agent/`](../own_agent/README.md). Its scores are reported apart from this one's.
+
+## Several models at once: models.toml and tools/bench.py
+
+1. Put each key in `.env` at the repo root (`cp .env.example .env`). The file is git-ignored.
+   A variable already exported in the shell takes precedence over the file. The test suite never reads `.env`.
+2. Check what will run. A model whose key is missing is listed with the variable it needs:
+
+   ```sh
+   uv run tools/bench.py --check
+   ```
+
+3. Run the models, then read the leaderboard:
+
+   ```sh
+   uv run tools/bench.py                                    # every enabled model with a key, examples/task7
+   uv run tools/bench.py --models sarvam-105b,glm-5.4       # these models only (by their names in models.toml)
+   uv run tools/bench.py --cases examples/task7/cases/case06 --rounds 10    # a quick, cheap smoke run
+   uv run tools/bench.py --models oracle,dumb               # the whole path with no key
+   uv run tools/bench.py --per-tier 2                       # two cases of each group
+   uv run tools/bench.py --difficulty hard,extreme --limit 4
+   uv run tools/bench.py --difficulty extreme               # the extreme parts, in full and as briefs
+   uv run tools/bench.py --detail brief                     # only the briefs
+   ```
+
+**Choosing the cases.** Every T7 case has a difficulty tier: easy, medium, hard or extreme
+(the rubric is in [`tools/text2part/README.md`](../tools/text2part/README.md)). Some cases
+are also **briefs**: the same part as a full case, but described the way an engineer briefs
+a designer. A brief gives the function, the dimensions that matter, and the standards and
+relations the rest follows from, so the model has to work the geometry out. Its case.json says
+`detail: brief` and names the full case under `pair`. The two cases share one reference solid.
+A tier's briefs form a group of their own (`extreme brief`).
+
+Starting from `--cases`, the filters apply in this order:
+- `--difficulty` keeps the named tiers, briefs included.
+- `--detail full` or `--detail brief` keeps only the full cases or only the briefs.
+- `--per-tier N` keeps the first N cases of each group.
+- `--limit N` keeps N cases in all. It takes them from the groups in turn, easiest first,
+  so even a small run covers every group.
+
+The leaderboard gives a mean for each group next to the overall one. When a run has both
+versions of a part, it adds **brief gap**: the mean, over those parts, of the full score minus
+the brief score. A gap near 0 means the model does as well when it has to work the dimensions
+out. A large gap means its score depends on being told every dimension. The gap is shown with
+its count, e.g. `(3)`, when some pairs were not both scored.
+
+**Results.** Each model runs as its own `harness/run.py` process. Its results file, log and
+episode directories go to `results/bench/<time>/`. The ranking goes to `leaderboard.md`
+(with a per-case table) and `leaderboard.json`. A run that stops part-way is finished
+with `--out <that dir> --resume`. `--report <dir>` prints the leaderboard again.
+
+Each row gives the score with its 95 % interval, then cost per case, cost per solved
+case, model time per case and output tokens per case. A second table, *Cost, tokens and
+time*, gives the run's spend and where the tokens and seconds went. `pareto_cost.svg` and
+`pareto_time.svg` plot the score against cost and against model time, with the models no
+other model beats on both axes joined into the frontier. Cost and score are never
+combined into one number. The definitions are in
+[`docs/METRICS.md`](METRICS.md#cost-tokens-and-time).
+
+**Options.** `--jobs N` runs N models at once; their output then goes to the logs only.
+`--workers N` runs N cases at once per model (default 2; each sandbox may take 2 GB).
+`--reps N` runs every case N times; a case's reps are averaged before the cases are.
+
+**Scoring rules** ([`tools/core_score.py`](../tools/core_score.py)).
+
+- No submission scores 0.
+- An API or infrastructure failure is pending. It counts neither as 0 nor in the mean, and the
+  model's mean is starred as incomplete until a `--resume` run settles the case.
+- `size ok` counts parts built at the specified size: volume within 5 % and every extent
+  within 2 %. Size is not in the score, because `part_v1` normalises each shape to its own
+  bounding box.
+- Cost is list price, from the model's `price` in `models.toml` (in its own currency) or
+  [`tools/prices.json`](../tools/prices.json). Each episode is costed at the price in
+  effect on the day it started. The prices are frozen into `bench.json` when the run
+  starts, so a report printed later gives the same costs.
+  `--report <dir> --reprice` uses the current table instead.
+- A price in another currency, such as Sarvam's in rupees, is converted to USD at the
+  table's one dated rate (`_fx`). The run spend shows both.
+- When no price covers the day, the cost is shown as unknown, never as 0. Sarvam's
+  introductory price ends on 2026-12-31.
+- `tools/check_prices.py` compares the table with two public price tables, pinned
+  in `_crosscheck`. Run it by hand before changing the table.
+
+**Adding a model or a provider.** A model is a `[[models]]` entry in
+[`models.toml`](../models.toml):
+
+```toml
+[[models]]
+name = "my-model"                 # leaderboard label and results file name
+model = "openrouter/vendor/model" # <provider>/<model id>
+images = false                    # it reads no images: only tasks that show none run
+effort = "high"                   # optional; default: the provider's highest level
+price = { input = 1.0, cached = 0.1, output = 4.0, currency = "USD" }   # optional, per 1M tokens
+```
+
+Leave `price` out when `tools/prices.json` lists the model.
+- A price that changes on a date is a list, with each entry's days given as
+  `from` and `until` (inclusive):
+  `price = [{ input = 1, output = 4, until = "2026-12-31" }, { input = 2, output = 8, from = "2027-01-01" }]`.
+- `cache_write` is the rate for prompt-cache writes, where the provider bills them apart.
+- A model billed by a subscription plan instead of per token takes
+  `price_as = "<provider>/<model id>"`. It is costed at that model's list price, and the
+  leaderboard marks the cost as imputed (†).
+
+Built-in providers need no declaration:
+
+| Prefix | Notes |
+|---|---|
+| `anthropic/` | |
+| `openai/` | |
+| `gemini/` | |
+| `xai/` | |
+| `openrouter/` | any model OpenRouter serves |
+| `opencode/` | |
+| `mock/` | needs no key |
+
+Any other OpenAI-compatible `/chat/completions` endpoint is a `[providers.<name>]` table,
+with no code needed:
+
+```toml
+[providers.acme]
+base_url = "https://api.acme.example/v1"
+key_env = ["ACME_API_KEY"]
+max_tokens = 32768                # the reply cap, thinking included, when --max-tokens is not given
+context_tokens = 128000           # the window; the episode summarises its history before it fills
+
+[providers.acme.effort]           # what each --effort level adds to the request
+low = { reasoning_effort = "low" }
+high = { reasoning_effort = "high" }
+```
+
+- Its models are `acme/<model id>`. The same prefix also works with `harness/run.py --model`.
+- The other provider fields are listed at the top of `models.toml`. They include `token_param`
+  (`max_tokens` or `max_completion_tokens`), `string_content`, `stream_usage`, `images`,
+  `auth_header`, `extra_body` and `session_header` (a header sent with one id per episode,
+  for an endpoint that keeps its prompt cache by session).
+- A provider's options change only its own requests. The built-in providers are sent exactly
+  what they were before.
+- Streamed `reasoning_content` (Sarvam, Z.ai, DeepSeek) counts as thinking: it is logged,
+  never taken as the reply.
+
+**Sarvam and Z.ai, as declared in `models.toml`.**
+
+- **Sarvam** (`sarvam/sarvam-105b`, `SARVAM_API_KEY`):
+  - Endpoint and content: `/v2` endpoint, string content only, and `reasoning_effort` set to low, medium, high or max.
+  - Images: none, so it runs T7 only.
+  - Reply cap: limited by plan (4,096 / 16,384 / 128,000 tokens). `max_tokens` is set to 16,384; lower it if your plan allows less.
+  - Prompt caching: `session_header = "x-session-affinity"` sends one id for all the requests of an episode.
+    That lets the endpoint route them to where the prompt is already cached. The header is not yet checked
+    against the live API.
+  - Price: in rupees, in `tools/prices.json`, at the introductory rate through 2026-12-31.
+- **Z.ai** (`zai/glm-5.4`, `ZAI_API_KEY`):
+  - Effort: `reasoning_effort` set to low, high or max.
+  - Usage: `stream_options` is not sent; the usage arrives on the last frame.
+  - GLM Coding Plan keys: they work only on their own endpoint, `zai-coding/` (`ZAI_CODING_API_KEY`).
 
 ## Gemini
 

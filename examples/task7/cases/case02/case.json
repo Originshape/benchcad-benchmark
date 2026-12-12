@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case02",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "easy",
+ "complexity": {
+  "faces": 13,
+  "edges": 18,
+  "surfaces": {
+   "cylinder": 6,
+   "plane": 7
+  },
+  "spec_numbers": 18,
+  "spec_words": 134
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "b8bbd4ad347a0c336814bdad999aa9382d28bba18f921ac820e66c7d72368363"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "84153795edb3c671b1b5e5a19934ac59135630c593c8f7be41d26fc519c0fa3b"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "smooth shaft. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

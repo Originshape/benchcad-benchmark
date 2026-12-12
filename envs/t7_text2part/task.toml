@@ -1,0 +1,50 @@
+# T7 -- a written specification -> the 3-D geometry of that part
+#
+# T1 with the drawing replaced by text: the same submission (a CadQuery program
+# leaving one solid), the same verifier and headline (part_v1, orientation free).
+# What it measures is modelling from words alone, so it is the one task a
+# text-only model can take as posed -- and every model takes it the same way:
+# no image is shown, not even the PNGs its own code writes (observation_images
+# below), so a vision model has no rendering channel that a text-only one lacks.
+[task]
+id = "t7_text2part"
+kind = "part"
+submission = "cadquery_program"
+# given -- see envs/tasks.py MEASURES: no drawing, no image, no 3-D.
+given = "text_spec"
+inputs = ["spec.md"]
+# Input files whose text the first message carries verbatim (they stay on disk
+# too). Without this the first message is "Begin." and the model would spend a
+# round reading the file the whole task is in.
+inline = ["spec.md"]
+
+[tools]
+renderer = "none"
+inject = []
+# false: no image goes to the model on this task -- no seed image (there is
+# none) and no observation image; the system prompt says so in place of its
+# PNG sentence (envs/common/episode.py shows_images).
+observation_images = false
+
+[verify]
+entry = "envs.verifiers.part:score"
+# A specification fixes sizes, not a world frame: like T1, the 24 proper
+# rotations are searched and the best is applied before the other terms.
+orientation = "free"
+metric = "part_v1"
+pose_mode = "iou24_aligned"
+# part_v1 normalises each side on its own bounding box, so absolute size is not
+# charged -- and a specification in mm makes size part of the task. Reported
+# beside the headline, never in it: volume_ratio and extent_ratios (candidate /
+# reference, extents sorted smallest first). envs/verifiers/part.py size_columns.
+size_diagnostics = true
+
+# The dev samples: the reference of each scores 1.0 and expected.json records it.
+oracle = "examples/task7"
+
+[data]
+# What the cases are made from and which split this declaration is.
+# text: a written specification per case with its reference solid
+# (examples/task7/README.md says where the ten open cases come from).
+source_repo = "text"         # drawings | parametric | ecad | text
+split = "open"               # open | heldout

@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case05",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "easy",
+ "complexity": {
+  "faces": 5,
+  "edges": 6,
+  "surfaces": {
+   "cylinder": 2,
+   "plane": 3
+  },
+  "spec_numbers": 3,
+  "spec_words": 40
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "88da743f05a2af75affef90af42b8b7faa5898a4b4822cacc762ccb6b8946956"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "e3bae052748bd95bea492fc73386fe8eb4068bc778b14ecdc58866ac1a16c19b"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "water cup. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

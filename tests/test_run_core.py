@@ -266,9 +266,10 @@ def test_a_price_belongs_to_one_model_id():
     to its own maker). Only the exact id, or a dated snapshot of it, is priced."""
     table = C.prices()
     tok = {"input": 1_000_000, "cached": 0, "output": 0}
-    assert C.usd("gemini/gemini-3.8-flash", tok, table) is None
-    assert C.usd("anthropic/claude-haiku-5-5", tok, table) == pytest.approx(0.1)
-    assert C.usd("anthropic/claude-haiku-5-5-20261001", tok, table) == pytest.approx(0.1)
+    assert C.usd("gemini/gemini-3.8-flash-lite", tok, table) is None      # not listed: not 3.8-flash's price
+    assert C.usd("gemini/gemini-3.8-flash", tok, table, "2026-12-12") == pytest.approx(0.75)
+    assert C.usd("anthropic/claude-haiku-5-5", tok, table) == pytest.approx(0.2)
+    assert C.usd("anthropic/claude-haiku-5-5-20261001", tok, table) == pytest.approx(0.2)
     assert C.usd("anthropic/claude-haiku-5-5-fast", tok, table) is None
     f = {"model": "gemini/gemini-3.8-flash", "effort": "low", "rounds": 60, "token_budget": 500000, "n_cases": 1, "n_core": None,
          "subset": False, "complete": True, "core_mean": 0.1, "pending": [], "effort_sent": [], "smoke": False,

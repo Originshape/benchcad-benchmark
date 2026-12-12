@@ -1,4 +1,4 @@
-"""Generate the synthetic fixtures under tests/fixtures/t1..t6: one minimal,
+"""Generate the synthetic fixtures under tests/fixtures/t1..t7: one minimal,
 self-consistent case per task in the case format (docs/CASE_FORMAT.md), plus a
 full-marks solution.
 
@@ -39,7 +39,24 @@ SPECS = {
     "t4": dict(env="t4_parts2assembly",    kind="assembly", given="nothing_3d",           note="reference views -> every part modelled, then assembled"),
     "t5": dict(env="t5_drawings2assembly", kind="assembly", given="purchased_parts_step", note="full drawing set -> assembly (purchased parts as STEP)"),
     "t6": dict(env="t6_pcb2schematic",     kind="ecad",     given="renders_only",         note="assembled-PCB renders -> terminal-net graph"),
+    "t7": dict(env="t7_text2part",         kind="part",     given="text_spec",            note="written specification -> 3D"),
 }
+
+# T7's input: PART_SRC's part in words, every size in mm, nothing left to guess.
+PART_SPEC = """# Block with boss
+
+A rectangular block with a cylindrical boss on one face and a blind hole
+entering from the opposite face.
+
+## Key parameters
+
+- block_length = 40 mm
+- block_width = 24 mm
+- block_height = 12 mm
+- boss_diameter = 12 mm, boss_height = 6 mm, centred on one 40 x 24 mm face
+- hole_diameter = 8 mm, coaxial with the boss, entering from the opposite face
+  and running the full block_height (12 mm), so it ends where the boss begins
+"""
 
 PART_SRC = '''result = (cq.Workplane("XY").box(40, 24, 12)
           .faces(">Z").workplane().hole(8)
@@ -155,11 +172,15 @@ def write(task: str, spec: dict):
             _blank_pdf(case / "input" / DRAWING)
         elif task == "t3":
             gen["views"] = _views(case, spec["env"])
+        elif task == "t7":
+            (case / "input/spec.md").write_text(PART_SPEC)
         sol = f'"""Full-marks answer: rebuild the reference step by step. Must score 1.0."""\nimport cadquery as cq\n\n{PART_SRC}\n'
         write_manifest(case, id="case1", env=spec["env"], kind="part",
                        source={"repo": "synthetic", "split": "example"},
                        generator=gen, synthetic=True,
-                       redaction={"status": "clean"}, notes=spec["note"])
+                       redaction={"status": "clean"}, notes=spec["note"],
+                       # T7 cases carry a tier (envs/common/caseformat.py DIFFICULTY).
+                       **({"difficulty": "easy"} if task == "t7" else {}))
     else:
         parts = asm_parts()
         # T5: the base is "made to print" (answer under gt/parts, its blank sheet
@@ -246,5 +267,7 @@ def write(task: str, spec: dict):
 
 
 if __name__ == "__main__":
+    # `make_fixtures.py t7` rebuilds one task's fixture and leaves the others' bytes alone
     for t, sp in SPECS.items():
-        write(t, sp)
+        if len(sys.argv) < 2 or t in sys.argv[1:]:
+            write(t, sp)

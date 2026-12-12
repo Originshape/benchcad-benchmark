@@ -40,6 +40,7 @@ import os
 import sys
 import time
 import traceback
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -270,6 +271,9 @@ class Provider:
     kind: str
     keys: tuple[str, ...] = ()
     base_url: str | None = None
+    # A provider from models.toml (harness/registry.py): its options. None on
+    # every built-in provider, whose requests these options never touch.
+    opts: dict | None = None
 
 
 PROVIDERS: dict[str, Provider] = {
@@ -334,6 +338,40 @@ def check_effort(prefix: str, effort: str | None) -> None:
     if effort not in levels:
         raise SystemExit(f"{name} has no effort {effort!r}; its levels are "
                          + ", ".join(levels))
+
+
+def register_providers(providers: dict[str, dict], source: str = "models.toml") -> None:
+    """Add the [providers.<name>] of models.toml (harness/registry.py) as
+    <name>/ prefixes: OpenAI-compatible endpoints, each with its own options.
+    A built-in prefix cannot be replaced -- its requests stay exactly as they
+    are -- and an effort level must be one of EFFORTS, the --effort choices."""
+    for name, opts in providers.items():
+        prefix = name + "/"
+        if prefix in PROVIDERS and PROVIDERS[prefix].opts is None:
+            raise SystemExit(f"{source} [providers.{name}]: {name} is a built-in provider; "
+                             f"give yours another name")
+        bad = [lvl for lvl in opts.get("effort", {}) if lvl not in EFFORTS]
+        if bad:
+            raise SystemExit(f"{source} [providers.{name}.effort]: {', '.join(bad)} "
+                             f"{'is not a level' if len(bad) == 1 else 'are not levels'}; "
+                             f"the levels are {', '.join(EFFORTS)}")
+        PROVIDERS[prefix] = Provider("openai_compat", tuple(opts.get("key_env", ())),
+                                     opts["base_url"], opts)
+        levels = tuple(lvl for lvl in EFFORTS if lvl in opts.get("effort", {}))
+        if levels:
+            PROVIDER_EFFORTS[prefix] = levels
+        else:
+            PROVIDER_EFFORTS.pop(prefix, None)
+
+
+def load_registry(path=None) -> dict:
+    """.env into the environment, then models.toml's providers into PROVIDERS;
+    the parsed file, for a caller that wants its models too."""
+    from harness import registry
+    registry.load_env_file()
+    reg = registry.load(path)
+    register_providers(reg["providers"], str(reg["file"] or "models.toml"))
+    return reg
 
 
 def check_task_budget(prefix: str, task_budget: int | None) -> None:
@@ -697,8 +735,14 @@ def drive(send, what: str, edits: dict | None = None):
     (envs.common.episode.output_tokens; the record's tokens still show it).
     Until 2026-10-18 it was counted.
 
-    The returned call carries `edits` as call.edits, for the record.
+    The returned call carries `edits` as call.edits, and what it waited and
+    retried as call.waits (call_waits), for the record. An attempt that
+    raises before its provider reported usage leaves a usage entry with its
+    seconds and no token counts (_failed_attempt), so a call the provider may
+    have billed is never counted as no call at all.
     """
+    stats = call_waits()
+
     def call(system: str, turns: list, plain: bool = False) -> str:
         """`plain`: the reply is prose (a summary, questions, answers --
         episode's context summarization), so rule 1 does not apply, and the
@@ -711,7 +755,9 @@ def drive(send, what: str, edits: dict | None = None):
         stalls = 0                   # silent streams re-requested in this call; not attempts
         attempt = 0
         while attempt < ATTEMPTS:
-            n_usage = len(getattr(call, "usage", None) or [])
+            log = getattr(call, "usage", None)
+            n_usage = len(log or [])
+            tried = time.perf_counter()          # a duration clock: tests mock time.time
             try:
                 text = send(system, turns, drop_images)
             except Exception as e:                               # noqa: BLE001
@@ -725,11 +771,15 @@ def drive(send, what: str, edits: dict | None = None):
                 # through the 5-20 s transient backoffs and burned rounds
                 # ("round 25 call failed (APIError), round discarded").
                 limited = status == 429 or code == "rate_limit_exceeded"
+                if log is not None and len(log) == n_usage:
+                    log.append(_failed_attempt(e, status, limited, round(time.perf_counter() - tried, 1)))
                 if limited and waits < RATE_LIMIT_ATTEMPTS:
                     wait = _retry_after(e) or min(RATE_LIMIT_MAX_WAIT_S,
                                                   RATE_LIMIT_BACKOFF_S * 2 ** waits)
                     wait = min(RATE_LIMIT_MAX_WAIT_S, max(1.0, wait + 1.0))
                     waits += 1
+                    stats["rate_limit_waits"] += 1
+                    stats["rate_limit_wait_s"] += wait
                     print(f"      rate limited ({msg[:160]}); waiting {wait:.0f} s "
                           f"[{waits}/{RATE_LIMIT_ATTEMPTS}]", flush=True)
                     time.sleep(wait)
@@ -781,6 +831,7 @@ def drive(send, what: str, edits: dict | None = None):
                         raise
                     print(f"      stream silent; making the request again [{stalls}/{STALL_RETRIES}]",
                           flush=True)
+                    stats["stalls"] += 1
                     discard_since(call, n_usage, "stream went silent; asked again")
                     continue                                   # not an attempt either
                 if attempt == ATTEMPTS - 1:
@@ -792,6 +843,8 @@ def drive(send, what: str, edits: dict | None = None):
                 print(f"      {what} failed ({type(e).__name__}: {msg[:110 if status != 429 else 400]}), "
                       f"retry {attempt + 1}/{ATTEMPTS - 1}", flush=True)
                 discard_since(call, n_usage, f"{type(e).__name__}; asked again")
+                stats["transient_retries"] += 1
+                stats["backoff_s"] += BACKOFF_S * 2 ** attempt
                 time.sleep(BACKOFF_S * 2 ** attempt)
                 attempt += 1
                 continue
@@ -804,6 +857,8 @@ def drive(send, what: str, edits: dict | None = None):
             print(f"      reply has no executable block (len {len(text or '')}, "
                   f"tail {(text or '')[-60:]!r}), retry {attempt + 1}", flush=True)
             discard_since(call, n_usage, "no executable block; asked again")
+            stats["no_fence_retries"] += 1
+            stats["backoff_s"] += BACKOFF_S
             time.sleep(BACKOFF_S)
             attempt += 1
         # Unreachable: every branch above either returns or raises on the last
@@ -812,7 +867,124 @@ def drive(send, what: str, edits: dict | None = None):
         # so a persistent fault would be laundered into wasted rounds.
         raise RuntimeError(f"{what}: exhausted {ATTEMPTS} attempts")
     call.edits = edits if edits is not None else prefix_edits()     # type: ignore[attr-defined]
+    call.waits = stats                                              # type: ignore[attr-defined]
     return call
+
+
+def call_waits() -> dict:
+    """What drive() did around an episode's calls rather than in them: 429
+    waits and their seconds, silent streams asked again, transient failures
+    retried, the backoff slept before each retry, replies with no executable
+    block asked again. The record carries it as `waits`; the seconds are the
+    time the episode spent not waiting on the model (the record's `time`)."""
+    return {"rate_limit_waits": 0, "rate_limit_wait_s": 0.0, "stalls": 0,
+            "transient_retries": 0, "no_fence_retries": 0, "backoff_s": 0.0}
+
+
+def _failed_attempt(e: BaseException, status: int | None, limited: bool, seconds: float) -> dict:
+    """The usage entry of an attempt that raised before its provider reported
+    usage. `rejected`: the endpoint answered with an error status (a 4xx, a
+    429, a 5xx before any reply) -- nothing was generated, nothing billed.
+    `aborted`: the request was accepted and then lost (a timeout, a broken or
+    silent stream, a call past its budget) -- the provider may bill what it
+    generated, and the tokens are unknown, never zero (usage_unknown)."""
+    if status is not None or limited:
+        return {"failed": "rejected", "error": type(e).__name__, "seconds": seconds}
+    return {"failed": "aborted", "error": type(e).__name__, "seconds": seconds, "usage_unknown": True}
+
+
+def utc_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _per_call(u: dict) -> dict:
+    """One call of the record's tokens.per_call. A call that reported usage
+    has its sizes; one that did not (failed, or no usage sent) has none --
+    absent, which is unknown, never 0."""
+    if "output_tokens" in u:
+        e = {"input": u.get("input_tokens", 0), "cached": u.get("cached_tokens", 0),
+             "output": u.get("output_tokens", 0)}
+        if "cache_write_tokens" in u:
+            e["cache_write"] = u["cache_write_tokens"]
+        if u.get("reasoning_tokens") is not None:
+            e["reasoning"] = u["reasoning_tokens"]
+        if u.get("provider_cost_usd") is not None:
+            e["provider_cost_usd"] = u["provider_cost_usd"]
+        if u.get("truncated"):
+            e["truncated"] = True
+    else:
+        e = {k: u[k] for k in ("failed", "error") if u.get(k)}
+        if u.get("usage_unknown"):
+            e["usage_unknown"] = True
+    if u.get("seconds") is not None:
+        e["seconds"] = u["seconds"]
+    if u.get("discarded"):
+        e["discarded"] = True
+    return e
+
+
+def tokens_record(usage: list, call=None) -> dict:
+    """The record's `tokens`: sums over the calls that reported usage, the
+    counts of those that did not, and every call's own sizes and seconds."""
+    told = [u for u in usage if "output_tokens" in u]
+    reasoning = [u["reasoning_tokens"] for u in told if u.get("reasoning_tokens") is not None]
+    billed = [u["provider_cost_usd"] for u in told if u.get("provider_cost_usd") is not None]
+    return {
+        "input": sum(u.get("input_tokens", 0) for u in told),
+        "cached": sum(u.get("cached_tokens", 0) for u in told),
+        "output": sum(u.get("output_tokens", 0) for u in told),
+        # Cache writes inside `input` (Anthropic; OpenAI GPT-5.6+), billed at
+        # the write rate (tools/prices.json cache_write).
+        "cache_write": sum(u.get("cache_write_tokens", 0) or 0 for u in told),
+        # The thinking inside `output`, over the calls that reported it
+        # (reasoning_calls of `calls`); None when none did (Z.ai never does).
+        "reasoning": sum(reasoning) if reasoning else None,
+        "reasoning_calls": len(reasoning),
+        "calls": len(told),
+        # Attempts that raised before their provider reported usage (drive:
+        # rejected or aborted), and calls of unknown size (aborted, or a
+        # reply sent with no usage): the cost of the case is then a lower bound.
+        "calls_failed": sum(1 for u in usage if u.get("failed")),
+        "calls_usage_unknown": sum(1 for u in usage if u.get("usage_unknown")),
+        # Replies the harness threw away and asked again for (drive): in
+        # `output` (they were spent) but not in the token budget.
+        "output_discarded": sum(u.get("output_tokens", 0) for u in told if u.get("discarded")),
+        "calls_discarded": sum(1 for u in told if u.get("discarded")),
+        # Replies that stopped at the output ceiling before an executable
+        # block (the thinking used it all): each is a round the episode
+        # lost to its nudge, and the count is the measure of it.
+        "truncated_replies": sum(1 for u in usage if u.get("truncated")),
+        # Earlier thinking the API dropped instead of giving back to the
+        # model (Reply, THINKING_BINDING_BETA): 0 on an intact history.
+        "thinking_dropped": sum(u.get("thinking_dropped", 0) for u in usage),
+        # The usage field `output` (and --token-budget) counts, per provider.
+        "output_field": getattr(call, "output_field", None),
+        # What the provider itself said the calls cost (OpenRouter, xAI), USD.
+        "provider_cost_usd": round(sum(billed), 6) if billed else None,
+        # Each call's sizes (2026-11-04) and, since 2026-12-12, its seconds,
+        # cache writes, reasoning and state: providers price some models per
+        # request by prompt length (tools/prices.json, long_context), and a
+        # discarded call's input is kept out of the token means
+        # (tools/core_score.py).
+        "per_call": [_per_call(u) for u in usage]}
+
+
+def time_record(wall: float, usage: list, waits: dict | None, episode: dict) -> dict:
+    """Where the episode's wall seconds went: the model's calls that
+    answered (`model`), attempts that failed (`failed_calls`), the harness's
+    sleeps before asking again (`waits`: 429s, backoff), the sandbox running
+    the model's programs and queueing for a slot, and the rest (`other`:
+    staging, building requests, bookkeeping). Only `model` is the model's."""
+    model = sum(u.get("seconds", 0) or 0 for u in usage if not u.get("failed"))
+    failed = sum(u.get("seconds", 0) or 0 for u in usage if u.get("failed"))
+    slept = (waits or {}).get("rate_limit_wait_s", 0) + (waits or {}).get("backoff_s", 0)
+    out = {"wall": wall, "model": round(model, 1), "failed_calls": round(failed, 1), "waits": round(slept, 1)}
+    if episode.get("exec_seconds") is not None:
+        out["sandbox"] = episode["exec_seconds"]
+        out["sandbox_wait"] = episode.get("exec_wait_seconds") or 0.0
+    rest = wall - model - failed - slept - out.get("sandbox", 0) - out.get("sandbox_wait", 0)
+    out["other"] = round(max(0.0, rest), 1)
+    return out
 
 
 # ── provider call_fns: all return call(system, turns) -> str ─────────────────
@@ -1036,6 +1208,11 @@ def anthropic_call(model: str, max_tokens: int, usage: list,
         rec = {"input_tokens": u.input_tokens + cached + written,
                "cached_tokens": cached, "cache_write_tokens": written,
                "output_tokens": u.output_tokens, "seconds": secs}
+        # The thinking inside output_tokens (output_tokens_details, read-only;
+        # output_tokens stays the billed total). Absent on older APIs: unknown.
+        think_tok = _int_or_none(getattr(getattr(u, "output_tokens_details", None), "thinking_tokens", None))
+        if think_tok is not None:
+            rec["reasoning_tokens"] = think_tok
         # What the API did to the replayed thinking on this request, as it
         # says (the binding beta's input_transformations): a dropped block is
         # reasoning the model did not get back. Empty on an intact history.
@@ -1108,10 +1285,14 @@ def _delta_reasoning(delta) -> str:
     thinking is the model talking to itself, it is not an answer, and a fenced
     block that appears inside it is a draft that was reasoned about and often
     then rejected -- executing that as the submission would score a draft.
+
+    Sarvam and Z.ai (their streaming docs, read 2026-12-12), like DeepSeek,
+    stream it as `delta.reasoning_content` instead.
     """
-    txt = getattr(delta, "reasoning", None)
-    if isinstance(txt, str) and txt:
-        return txt
+    for field in ("reasoning", "reasoning_content"):
+        txt = getattr(delta, field, None)
+        if isinstance(txt, str) and txt:
+            return txt
     out = []
     for part in (getattr(delta, "reasoning_details", None) or []):
         t = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
@@ -1147,6 +1328,35 @@ def _reasoning_tokens(usage) -> int | None:
     v = (det.get("reasoning_tokens") if isinstance(det, dict)
          else getattr(det, "reasoning_tokens", None))
     return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _int_or_none(v) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _usage_field(usage, name: str):
+    """A usage field the SDK may not type: an attribute, an extra field the
+    model kept (pydantic model_extra), or a key of a plain dict."""
+    if isinstance(usage, dict):
+        return usage.get(name)
+    v = getattr(usage, name, None)
+    if v is None:
+        v = (getattr(usage, "model_extra", None) or {}).get(name)
+    return v
+
+
+def _provider_cost(usage) -> float | None:
+    """The cost in USD the provider itself reports for the request, when it
+    does: OpenRouter's usage.cost, xAI's usage.cost_in_usd_ticks (1e10 ticks
+    = $1; after its caching discounts). Stored beside the cost the report
+    computes from the price table, never in place of it."""
+    v = _usage_field(usage, "cost")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    t = _usage_field(usage, "cost_in_usd_ticks")
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        return t / 1e10
+    return None
 
 
 def _is_openrouter(base_url: str | None) -> bool:
@@ -1257,16 +1467,26 @@ def openai_responses_call(model: str, max_tokens: int, usage: list,
         why_incomplete = getattr(inc, "reason", None) if inc else None
         u = getattr(final, "usage", None)
         if u is not None:
-            cached = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
-            rtok = getattr(getattr(u, "output_tokens_details", None), "reasoning_tokens", None)
+            det_in = getattr(u, "input_tokens_details", None)
+            cached = getattr(det_in, "cached_tokens", 0) or 0
+            # GPT-5.6 and later report cache writes (inside input_tokens, apart
+            # from the reads): billed at the write rate, not the input rate.
+            written = _int_or_none(_usage_field(det_in, "cache_write_tokens")) if det_in is not None else None
+            rtok = _int_or_none(getattr(getattr(u, "output_tokens_details", None), "reasoning_tokens", None))
             seen_usage = {"input_tokens": u.input_tokens, "cached_tokens": cached, "output_tokens": u.output_tokens,
                           "seconds": round(time.time() - started, 1)}
+            if written is not None:
+                seen_usage["cache_write_tokens"] = written
+            if rtok is not None:
+                seen_usage["reasoning_tokens"] = rtok
             if why_incomplete == "max_output_tokens" and not _has_fence("".join(chunks)):
                 seen_usage["truncated"] = True                # the same mark as the Anthropic path
             usage.append(seen_usage)
-            print(f"      usage: prompt {u.input_tokens:,} (cached {cached:,}), completion {u.output_tokens:,}"
+            print(f"      usage: prompt {u.input_tokens:,} (cached {cached:,}"
+                  + (f", cache write {written:,}" if written else "") + f"), completion {u.output_tokens:,}"
                   + (f" (reasoning {rtok:,})" if rtok else "") + f", {seen_usage['seconds']:.0f} s", flush=True)
         else:
+            usage.append({"seconds": round(time.time() - started, 1), "usage_unknown": True})
             print("      (provider reported no usage; token counts for this call are unknown, not zero)", flush=True)
         if status == "failed":
             err = getattr(final, "error", None)
@@ -1310,8 +1530,10 @@ def _items_back(final) -> list | None:
 
 def openai_compat_call(model: str, max_tokens: int, usage: list,
                        api_key: str, base_url: str | None,
-                       effort: str | None = DEFAULT_EFFORT):
-    """OpenAI, xAI, OpenRouter and OpenCode all speak /chat/completions.
+                       effort: str | None = DEFAULT_EFFORT, opts: dict | None = None):
+    """OpenAI, xAI, OpenRouter and OpenCode all speak /chat/completions, and
+    so does every provider models.toml adds (`opts`, its options:
+    harness/registry.py PROVIDER_FIELDS).
 
     Streamed, so a per-read timeout (READ_IDLE_S on the client below) can
     catch a wedged stream: it reports no error and never ends, and a
@@ -1330,17 +1552,39 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
     a model's reasoning across turns: merged by index, passed back as they
     came. xAI and OpenCode have no such field on this endpoint; their turns
     go back as text.
+
+    A models.toml provider is sent what its options say and nothing the
+    built-in ones get: its reply cap under its own name (token_param), the
+    cap it gives when --max-tokens is not (max_tokens), extra_body and the
+    fields of the effort level on every request, and plain-string content for
+    a turn with no image (string_content: Sarvam and most GLM models take no
+    list of parts on a system or assistant message). Its turns go back as text.
     """
     import httpx
     import openai
+    reg = opts is not None
+    opts = opts or {}
+    levels: dict = opts.get("effort") or {}
     # The provider's own levels, its top when none was given: OpenAI and
-    # OpenRouter have a knob, xAI and OpenCode are sent nothing.
-    who = "openai/" if base_url is None else "openrouter/" if _is_openrouter(base_url) else None
+    # OpenRouter have a knob, xAI and OpenCode are sent nothing, a models.toml
+    # provider has the levels its effort table names.
+    who = None if reg else "openai/" if base_url is None else "openrouter/" if _is_openrouter(base_url) else None
     if who:
         effort = effort or top_effort(who)
         check_effort(who, effort)
+    elif reg and levels:
+        effort = effort or [lvl for lvl in EFFORTS if lvl in levels][-1]
+        if effort not in levels:
+            raise SystemExit(f"{model}: no effort {effort!r}; its provider's levels are "
+                             + ", ".join(lvl for lvl in EFFORTS if lvl in levels))
+    elif reg and effort is not None:
+        raise SystemExit(f"{model}: its provider has no effort table in models.toml; leave --effort unset")
+    from harness.registry import merge
+    reg_body = merge(opts.get("extra_body") or {}, levels.get(effort) or {}) if reg else {}
+    token_param = opts.get("token_param", "max_tokens") if reg else "max_completion_tokens"
     client = openai.OpenAI(
-        api_key=api_key, base_url=base_url,
+        api_key=api_key or "none", base_url=base_url,
+        default_headers={opts["auth_header"]: api_key} if reg and opts.get("auth_header") and api_key else None,
         timeout=httpx.Timeout(CALL_TIMEOUT_S, read=FIRST_PARTY_IDLE_S if base_url is None else READ_IDLE_S,
                               connect=30.0))
     # Set for exactly ONE attempt, by the EmptyContent raise below, and cleared
@@ -1355,7 +1599,13 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
     images = SentImages()
     edits = prefix_edits()
     left_out: set = set()
-    carries = _is_openrouter(base_url)
+    carries = _is_openrouter(base_url) and not reg
+    # session_header (models.toml): one id per episode in that header, so the
+    # endpoint can route the episode's requests to where its prompt is cached
+    # (Sarvam's x-session-affinity). Anthropic's cache is asked for with
+    # cache_control; this is the same for an endpoint that keys it by session.
+    session = ({opts["session_header"]: uuid.uuid4().hex}
+               if reg and opts.get("session_header") else None)
 
     def _step_down(err: str) -> bool:
         """A 400 that names reasoning_effort: lower the knob one step, or drop
@@ -1383,16 +1633,23 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
                 parts.append({"type": "image_url", "image_url": {
                     "url": "data:image/png;base64," + images(img, max_px),
                     "detail": "high"}})
+            content = parts or [{"type": "text", "text": "(empty)"}]
+            if reg and opts.get("string_content", True) and all(p["type"] == "text" for p in content):
+                content = "\n\n".join(p["text"] for p in content)
             messages.append({"role": "assistant" if t["role"] == "assistant" else "user",
-                             "content": parts or [{"type": "text", "text": "(empty)"}]}
+                             "content": content}
                             | ({"reasoning_details": details} if details else {}))
         budget = (max_tokens * EMPTY_RETRY_BOOST if room["on"] else max_tokens) if max_tokens else None
         extra: dict = {}
         if budget:
-            extra["max_completion_tokens"] = budget
+            extra[token_param] = budget
         elif base_url is None:
             extra["max_completion_tokens"] = OPENAI_MAX_OUTPUT       # the ceiling, not a cap to double
-        if _is_openrouter(base_url):
+        elif reg and opts.get("max_tokens"):
+            extra[token_param] = opts["max_tokens"]                  # the provider's ceiling, not doubled
+        if reg_body:
+            extra["extra_body"] = reg_body
+        if _is_openrouter(base_url) and not reg:
             # The gateway's own effort knob, so "medium" means the same thing
             # here as it does on the anthropic path. It takes low | medium |
             # high, and an upstream is free to ignore it (measured: Novita's
@@ -1400,7 +1657,7 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
             extra["extra_body"] = {"reasoning": {"effort": OR_EFFORT[effort]}}
         if room["on"] and budget:
             bound = None
-            if _is_openrouter(base_url):
+            if _is_openrouter(base_url) and not reg:
                 bound = int(budget * REASONING_BOUND_FRAC)
                 # Keep the effort, add the hard bound: the empty reply means
                 # the thinking ate the whole budget, and effort alone did not
@@ -1412,7 +1669,7 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
                 # The bound is the whole point of this retry, so it replaces
                 # the effort rather than joining it.
                 extra["extra_body"] = {"reasoning": {"max_tokens": bound}}
-            print(f"      retrying with max_completion_tokens={budget:,}"
+            print(f"      retrying with {token_param}={budget:,}"
                   + (f", reasoning.max_tokens={bound:,}" if bound else "")
                   + " so the content has room", flush=True)
         while True:
@@ -1421,9 +1678,18 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
             else:
                 extra.pop("reasoning_effort", None)
             try:
+                # Z.ai documents no stream_options and sends usage on its last
+                # frame anyway; a models.toml provider can leave it out.
+                usage_opt = ({"stream_options": {"include_usage": True}}
+                             if not reg or opts.get("stream_usage", True) else {})
+                # The clock starts before the request is sent, as on the other
+                # providers: create() returns only once the response headers
+                # are in, and until 2026-12-12 that wait (the upload, and the
+                # prefill on some servers) was left out of the call's seconds.
+                started = time.time()
                 stream = client.chat.completions.create(
-                    model=model, messages=messages,
-                    stream=True, stream_options={"include_usage": True}, **extra)
+                    model=model, messages=messages, stream=True, **usage_opt, **extra,
+                    **({"extra_headers": session} if session else {}))
                 break
             except openai.BadRequestError as e:
                 # Deterministic to drive(), so it must be handled here: the
@@ -1432,8 +1698,7 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
                 if not _step_down(str(e)):
                     raise
         chunks, thinking, details = [], [], {}
-        seen_usage, rtokens, finish = None, None, None
-        started = time.time()
+        seen_usage, rtokens, finish, billed = None, None, None, None
         try:
             for ch in stream:
                 _over_budget(started, call_budget, "chat.completions call")
@@ -1450,7 +1715,9 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
                                   "output_tokens": ch.usage.completion_tokens}
                     # Same last-one-wins rule, except that a frame which omits
                     # the breakdown must not erase a count an earlier one gave.
-                    rtokens = _reasoning_tokens(ch.usage) or rtokens
+                    got_r, got_cost = _reasoning_tokens(ch.usage), _provider_cost(ch.usage)
+                    rtokens = got_r if got_r is not None else rtokens
+                    billed = got_cost if got_cost is not None else billed
                 if not ch.choices:
                     continue
                 choice = ch.choices[0]
@@ -1473,10 +1740,17 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
         finally:
             getattr(stream, "close", lambda: None)()
         if seen_usage is None:
+            usage.append({"seconds": round(time.time() - started, 1), "usage_unknown": True})
             print("      (provider reported no usage; token counts for this "
                   "call are unknown, not zero)", flush=True)
         else:
             seen_usage["seconds"] = round(time.time() - started, 1)
+            if rtokens is not None:
+                seen_usage["reasoning_tokens"] = rtokens
+            if billed is not None:
+                seen_usage["provider_cost_usd"] = billed
+            if finish == "length" and not _has_fence("".join(chunks)):
+                seen_usage["truncated"] = True                # the same mark as the other paths
             usage.append(seen_usage)
             print(f"      usage: prompt {seen_usage['input_tokens']:,} "
                   f"(cached {seen_usage['cached_tokens']:,}), completion "
@@ -1513,6 +1787,10 @@ def openai_compat_call(model: str, max_tokens: int, usage: list,
     call.output_field = "usage.completion_tokens"                     # type: ignore[attr-defined]
     if who:                                   # xAI / OpenCode have no knob: nothing to record
         call.effort_sent = lambda: knob["effort"] if base_url is None else OR_EFFORT[effort]   # type: ignore[attr-defined]
+    elif reg and levels:
+        call.effort_sent = lambda: effort                              # type: ignore[attr-defined]
+    if reg and opts.get("context_tokens"):
+        call.context_hint = opts["context_tokens"]                     # type: ignore[attr-defined]
     return call
 
 
@@ -1730,13 +2008,14 @@ def gemini_call(model: str, max_tokens: int, usage: list, auth: str | dict,
             thoughts = getattr(um, "thoughts_token_count", 0) or 0
             out = (getattr(um, "candidates_token_count", 0) or 0) + thoughts
             rec = {"input_tokens": prompt, "cached_tokens": cached, "output_tokens": out,
-                   "thoughts_tokens": thoughts, "seconds": secs}
+                   "thoughts_tokens": thoughts, "reasoning_tokens": thoughts, "seconds": secs}
             if finish == "MAX_TOKENS" and not _has_fence(reply):
                 rec["truncated"] = True
             usage.append(rec)
             print(f"      usage: prompt {prompt:,} (cached {cached:,}, thoughts {thoughts:,}), "
                   f"output {out:,}, {secs:.0f} s", flush=True)
         else:
+            usage.append({"seconds": secs, "usage_unknown": True})
             print("      (provider reported no usage; token counts for this call are unknown, not zero)", flush=True)
         print(f"      reasoning {len(''.join(think)):,} chars, content {len(reply):,}, stop={finish}", flush=True)
         if block or finish in GEMINI_FINISH_POLICY:
@@ -1939,7 +2218,8 @@ def build_call(spec: str, max_tokens: int, usage: list, case: Path,
         elif prov.kind == "openai_compat" and prov.base_url is None:
             call = openai_responses_call(model_id, max_tokens, usage, key, effort)
         elif prov.kind == "openai_compat":
-            call = openai_compat_call(model_id, max_tokens, usage, key, prov.base_url, effort)
+            call = openai_compat_call(model_id, max_tokens, usage, key, prov.base_url, effort,
+                                      **({"opts": prov.opts} if prov.opts is not None else {}))
         elif prov.kind == "gemini":
             kw, label = gemini_auth()
             call = gemini_call(model_id, max_tokens, usage, kw, effort)
@@ -2460,8 +2740,12 @@ def main() -> int:
     ap.add_argument("--model", required=True,
                     help="<provider>/<id>, e.g. anthropic/claude-opus-5, "
                          "gemini/gemini-3-pro, mock/oracle")
-    ap.add_argument("--cases", default="tests/fixtures",
-                    help="a case dir, or a tree to search (default: tests/fixtures)")
+    ap.add_argument("--cases", nargs="+", default=["tests/fixtures"],
+                    help="case dirs, or trees to search (default: tests/fixtures)")
+    ap.add_argument("--models-file", default=None,
+                    help="the providers file (harness/registry.py): models.toml at the repo root, "
+                         "or $BENCHCAD_MODELS. Its [providers.<name>] are <name>/ prefixes. "
+                         "Keys are read from the environment and then .env (git-ignored)")
     ap.add_argument("--effort", choices=EFFORTS, default=DEFAULT_EFFORT,
                     help="thinking effort, sent as it is and only to a provider "
                          "that has it: anthropic output_config.effort "
@@ -2541,15 +2825,26 @@ def main() -> int:
     if a.rounds is None and a.token_budget is None:
         raise SystemExit("an episode needs a limit: --token-budget N, or --rounds N with --token-budget 0")
 
+    load_registry(a.models_file)
     prefix, prov, model_id = split_model(a.model)
     defaulted = a.effort is None
     if defaulted:
         a.effort = top_effort(prefix)
     check_effort(prefix, a.effort)
     check_task_budget(prefix, a.task_budget)
-    cases = _shard(discover(a.cases), a.shard)
+    found: list[Path] = []
+    for spec in a.cases:
+        found += [c for c in discover(spec) if c not in found]
+    cases = _shard(sorted(found), a.shard)
     if not cases:
-        raise SystemExit(f"--cases {a.cases}: no cases found")
+        raise SystemExit(f"--cases {' '.join(a.cases)}: no cases found")
+    if prov.opts is not None and prov.opts.get("images") is False:
+        from envs.common.episode import shows_images
+        shown = [c for c in cases if shows_images(c)]
+        if shown:
+            raise SystemExit(f"{prefix.rstrip('/')} takes no images (images = false in models.toml), and "
+                             f"{len(shown)} of these {len(cases)} cases show{'s' if len(shown) == 1 else ''} images, {shown[0]} first. "
+                             f"Give it a task that shows none (examples/task7).")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     rev = harness_rev()
     work_root, out_path = work_paths(a.work, a.out, a.model, a.effort, a.rep, stamp)
@@ -2572,12 +2867,15 @@ def main() -> int:
     # only task4's 25 records; task3's 28 were gone.
     kept: dict[str, dict] = {}
     others: dict[str, dict] = {}
+    retry: dict[str, dict] = {}          # records run again: their spend goes to prior_attempts
     if a.resume and out_path.exists():
         prior = json.loads(out_path.read_text())
         scope = {str(c) for c in cases}
         others = {r["case"]: r for r in prior.get("cases", []) if r["case"] not in scope}
         kept = {r["case"]: r for r in prior.get("cases", []) if r["case"] in scope and _done(r)}
         rescore = {r["case"]: r for r in prior.get("cases", []) if r["case"] in scope and _rescore_only(r)}
+        retry = {r["case"]: r for r in prior.get("cases", [])
+                 if r["case"] in scope and r["case"] not in kept and r["case"] not in rescore}
         stamp = prior.get("started", stamp)
     else:
         rescore = {}
@@ -2617,11 +2915,14 @@ def main() -> int:
     def one(case: Path) -> dict:
         usage: list = []
         call = None
+        episode: dict = {}
         t0 = time.time()
         rec = {"case": str(case), "case_id": case.name, "model": a.model,
                "provider": prefix.rstrip("/"), "rounds": a.rounds, "token_budget": a.token_budget,
                "effort": a.effort, "task_budget": a.task_budget, "rep": a.rep,
-               "harness_version": HARNESS_VERSION, "harness_commit": rev}
+               "harness_version": HARNESS_VERSION, "harness_commit": rev,
+               # UTC: the day a record is priced at (tools/prices.json, from/until)
+               "started_at": utc_now()}
         gt = case / "gt/gt.step"
         rec["gt_sha256"] = sha256(gt) if gt.exists() else None
         rec["inputs_sha256"] = inputs_sha256(case)
@@ -2636,6 +2937,8 @@ def main() -> int:
             for stale in (work, work.parent / (work.name + "_log")):
                 shutil.rmtree(stale, ignore_errors=True)
             res = run_episode(case, work, call, max_rounds=a.rounds, token_budget=a.token_budget)
+            episode = {k: res[k] for k in ("rounds_played", "summaries", "execs", "exec_seconds",
+                                           "exec_wait_seconds") if res.get(k) is not None}
             # The level the provider was last sent, next to the one asked for:
             # a model that rejected a level was stepped down (or sent none).
             if hasattr(call, "effort_sent"):
@@ -2681,31 +2984,21 @@ def main() -> int:
             rec["error"] = f"{type(e).__name__}: {e}"
             rec["traceback"] = traceback.format_exc()[-2000:]
         rec["seconds"] = round(time.time() - t0, 1)
-        rec["tokens"] = {
-            "input": sum(u.get("input_tokens", 0) for u in usage),
-            "cached": sum(u.get("cached_tokens", 0) for u in usage),
-            "output": sum(u.get("output_tokens", 0) for u in usage),
-            "calls": len(usage),
-            # Replies the harness threw away and asked again for (drive): in
-            # `output` (they were spent) but not in the token budget.
-            "output_discarded": sum(u.get("output_tokens", 0) for u in usage if u.get("discarded")),
-            "calls_discarded": sum(1 for u in usage if u.get("discarded")),
-            # Replies that stopped at the output ceiling before an executable
-            # block (the thinking used it all): each is a round the episode
-            # lost to its nudge, and the count is the measure of it.
-            "truncated_replies": sum(1 for u in usage if u.get("truncated")),
-            # Earlier thinking the API dropped instead of giving back to the
-            # model (Reply, THINKING_BINDING_BETA): 0 on an intact history.
-            "thinking_dropped": sum(u.get("thinking_dropped", 0) for u in usage),
-            # The usage field `output` (and --token-budget) counts, per provider.
-            "output_field": getattr(call, "output_field", None),
-            # Each call's sizes (2026-11-04, tooling only: nothing reads it during
-            # the run): providers price some models per request by prompt length
-            # (tools/prices.json, long_context), and a discarded call's input is
-            # kept out of the token means (tools/core_score.py).
-            "per_call": [{"input": u.get("input_tokens", 0), "cached": u.get("cached_tokens", 0),
-                          "output": u.get("output_tokens", 0), **({"discarded": True} if u.get("discarded") else {})}
-                         for u in usage]}
+        rec["finished_at"] = utc_now()
+        rec["tokens"] = tokens_record(usage, call)
+        rec.update({k: episode[k] for k in ("rounds_played", "summaries") if k in episode})
+        waits = getattr(call, "waits", None)
+        rec["time"] = time_record(rec["seconds"], usage, waits, episode)
+        if waits is not None:
+            rec["waits"] = waits
+        # An attempt at this case that ended on an error and was replaced by
+        # --resume: its tokens were spent and its time passed, so they stay
+        # in the record (the run's spend counts them; the score does not).
+        old = retry.get(str(case))
+        if old is not None:
+            rec["prior_attempts"] = list(old.get("prior_attempts") or []) + [
+                {k: old[k] for k in ("started_at", "finished_at", "seconds", "error", "tokens", "time", "waits")
+                 if old.get(k) is not None}]
         # What the API reported doing to the replayed thinking, per call, and
         # the harness's own edits of the conversation it had sent (prefix_edits).
         changed = [{"call": i, **x} for i, u in enumerate(usage) for x in u.get("input_transformations", [])]

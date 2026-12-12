@@ -4,3 +4,9 @@ __pycache__/
 work/
 results/*
 !results/core_reference.json
+.env
+.env.*
+!.env.example
+
+research_notes/
+reports/
