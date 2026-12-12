@@ -1,0 +1,167 @@
+# The models tools/bench.py runs, and the providers the harness does not have
+# built in. Keys never go here: they go in .env (git-ignored; see .env.example).
+#
+#   uv run tools/bench.py --check     which models would run, which keys are missing
+#   uv run tools/bench.py             every enabled model whose key is set, over examples/task7
+#
+# Built in (harness/run.py PROVIDERS), nothing to declare:
+#   anthropic/<id>   ANTHROPIC_API_KEY
+#   openai/<id>      OPENAI_API_KEY                 (Responses API)
+#   gemini/<id>      GEMINI_API_KEY or GOOGLE_API_KEY
+#   xai/<id>         XAI_API_KEY
+#   openrouter/<id>  OPENROUTER_API_KEY             (any model OpenRouter serves)
+#   opencode/<id>    OPENCODE_ZEN_API_KEY
+#
+# Any other OpenAI-compatible /chat/completions endpoint is a [providers.<name>]
+# table below; its models are then <name>/<model id>. The fields
+# (harness/registry.py PROVIDER_FIELDS):
+#   base_url        the endpoint root, the one the OpenAI SDK is given (required)
+#   key_env         the variable holding the key, or a list (first set wins); [] for none
+#   auth_header     also send the key in this header
+#   token_param     max_tokens (default) or max_completion_tokens
+#   max_tokens      the cap on one reply, thinking included, when --max-tokens is not given
+#   context_tokens  the context window; the episode summarises its history before it fills
+#   string_content  true (default): text turns go as plain strings, not lists of parts
+#   stream_usage    true (default): send stream_options.include_usage
+#   images          false: the endpoint takes no images (only tasks that show none run)
+#   extra_body      fields added to every request
+#   session_header  send one id per episode in this header, so the endpoint can keep
+#                   the episode's prompt cache (Sarvam: x-session-affinity)
+#   [providers.<name>.effort]  level = { fields }: what each --effort level sends;
+#                   the levels are none, low, medium, high, xhigh, max, and the
+#                   highest one listed is the default.
+
+
+# ── Sarvam ─────────────────────────────────────────────────────────────────
+# docs.sarvam.ai (read 2026-12-12): /v2 is current (/v1 is legacy). System and
+# assistant messages are strings only. Reasoning streams as reasoning_content
+# and counts against max_tokens. A reply is capped by plan: 4,096 / 16,384
+# (Pro) / 128,000 (Business) tokens; a cap above your plan's is refused, so
+# set max_tokens to what your plan allows. x-session-affinity lets later turns
+# "reuse cached prompt context" (the v2 reference), and a cached input token
+# costs 2.5 % of an uncached one, so each episode sends one id in it. Not yet
+# checked against the live API: the leaderboard's cache hit column says
+# whether it works.
+[providers.sarvam]
+base_url = "https://api.sarvam.ai/v2"
+key_env = ["SARVAM_API_KEY"]
+max_tokens = 16384
+context_tokens = 128000
+images = false
+session_header = "x-session-affinity"
+
+[providers.sarvam.effort]
+low = { reasoning_effort = "low" }
+medium = { reasoning_effort = "medium" }
+high = { reasoning_effort = "high" }
+max = { reasoning_effort = "max" }
+
+
+# ── Z.ai (GLM) ─────────────────────────────────────────────────────────────
+# docs.z.ai (read 2026-12-12). Thinking is on by default; reasoning_effort
+# takes low | high | max on glm-5.4 / 5.3 (older models may refuse it: remove
+# the effort table, or give them a provider of their own without one). Most
+# models take string content only. stream_options is not documented, and the
+# usage comes on the last frame without it. Reply cap 131,072 tokens.
+[providers.zai]
+base_url = "https://api.z.ai/api/paas/v4"
+key_env = ["ZAI_API_KEY"]
+max_tokens = 131072
+context_tokens = 200000
+stream_usage = false
+
+[providers.zai.effort]
+low = { reasoning_effort = "low" }
+high = { reasoning_effort = "high" }
+max = { reasoning_effort = "max" }
+
+# The GLM Coding Plan has its own endpoint, and its keys do not work on the
+# general API (nor the other way round).
+[providers.zai-coding]
+base_url = "https://api.z.ai/api/coding/paas/v4"
+key_env = ["ZAI_CODING_API_KEY"]
+max_tokens = 131072
+context_tokens = 200000
+stream_usage = false
+
+[providers.zai-coding.effort]
+low = { reasoning_effort = "low" }
+high = { reasoning_effort = "high" }
+max = { reasoning_effort = "max" }
+
+
+# ── More providers: uncomment and check the vendor's docs first ────────────
+# [providers.deepseek]
+# base_url = "https://api.deepseek.com"
+# key_env = ["DEEPSEEK_API_KEY"]
+#
+# A local server (Ollama, vLLM, LM Studio): no key.
+# [providers.local]
+# base_url = "http://localhost:11434/v1"
+# key_env = []
+
+
+# ── Models ─────────────────────────────────────────────────────────────────
+# One [[models]] per model to benchmark:
+#   name            the label in the leaderboard and the results file (default: the model id)
+#   model           <provider>/<model id>                                      (required)
+#   enabled         false: run only when named with --models
+#   effort          a level of its provider; default: the provider's highest
+#   images          false: the model reads no images (only tasks that show none run)
+#   max_tokens      --max-tokens for this model
+#   context_tokens  --context-tokens for this model
+#   rounds          --rounds for this model (default 60, the reportable setting)
+#   price           { input, cached, output, cache_write, currency } per 1M tokens, for
+#                   the cost columns, or a list of them with from / until dates
+#                   (YYYY-MM-DD) for a price that changes; without it, the model's
+#                   price in tools/prices.json, the dated table the configured
+#                   models are priced from
+#   price_as        a model billed some other way (a plan) is priced at this model's
+#                   tools/prices.json price, and shown as imputed
+#   args            more harness/run.py arguments, e.g. ["--token-budget", "200000"]
+
+[[models]]
+name = "sarvam-105b"
+model = "sarvam/sarvam-105b"
+images = false
+# priced in tools/prices.json: INR, introductory to the end of 2026
+
+[[models]]
+name = "glm-5.4"
+model = "zai/glm-5.4"
+context_tokens = 800000          # a 1M window; summarise where the other providers do
+
+[[models]]
+name = "glm-5.4-coding"
+model = "zai-coding/glm-5.4"
+context_tokens = 800000
+note = "GLM Coding Plan: billed by the plan, not per token; cost imputed at zai/glm-5.4's list price"
+price_as = "zai/glm-5.4"
+
+[[models]]
+name = "gpt-6-astra"
+model = "openai/gpt-6-astra"
+
+[[models]]
+name = "gemini-3.1-pro"
+model = "gemini/gemini-3.1-pro-preview"
+
+[[models]]
+name = "gemini-3.8-flash"
+model = "gemini/gemini-3.8-flash"
+
+[[models]]
+name = "claude-opus-5.5"
+model = "anthropic/claude-opus-5-5"
+
+# No key needed: the reference solution and a fixed wrong answer, to check the
+# set-up end to end (uv run tools/bench.py --models oracle,dumb).
+[[models]]
+name = "oracle"
+model = "mock/oracle"
+enabled = false
+
+[[models]]
+name = "dumb"
+model = "mock/dumb"
+enabled = false

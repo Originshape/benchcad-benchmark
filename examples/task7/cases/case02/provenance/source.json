@@ -1,0 +1,15 @@
+{
+ "dataset": "gnucleus-ai/cad-gen-freecad",
+ "url": "https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad",
+ "row_id": "5c60c7a001",
+ "name": "smooth shaft",
+ "files": {
+  "fcstd": "fcstd/5c60c7a001.FCStd"
+ },
+ "license": "Apache-2.0",
+ "copyright": "gNucleus AI, Inc.",
+ "changes": [
+  "input/spec.md: the row's name, description and key_parameters, verbatim, under a '#' title and a '## Key parameters' heading",
+  "gt/gt.step: the FCStd's PartDesign Body (its stored Tip shape, not recomputed) exported to STEP by tools/text2part/fcstd2step.py"
+ ]
+}

@@ -1,145 +1,163 @@
 <div align="center">
 
-# BenchCAD 2.0
+# OriginShape CAD Benchmark
 
-**Can a model build real CAD from drawings, photos and parts?**
+**How well do AI models and agents rebuild real parts as CAD, and what does each answer cost?**
 
-[![Website](https://img.shields.io/badge/🌐%20Website-benchcad.com-2ea44f.svg)](https://benchcad.com)
-[![Leaderboard](https://img.shields.io/badge/🏆%20Leaderboard-view-orange.svg)](https://benchcad.com/leaderboard.html)
-[![Dataset](https://img.shields.io/badge/🤗%20HuggingFace-benchcad--2.0--core-yellow.svg)](https://huggingface.co/datasets/BenchCAD/benchcad-2.0-core)
-[![Access](https://img.shields.io/badge/Core%20access-request-blue.svg)](https://benchcad.com/access.html)
+[![Website](https://img.shields.io/badge/🌐%20Website-originshape.design-2ea44f.svg)](https://originshape.design)
+[![Try Oscar](https://img.shields.io/badge/Try-Oscar-orange.svg)](https://app.originshape.design)
+[![Oscar for FreeCAD](https://img.shields.io/badge/GitHub-Oscar%20for%20FreeCAD-black.svg)](https://github.com/Originshape/Oscar-Freecad)
+[![Built on BenchCAD](https://img.shields.io/badge/Built%20on-BenchCAD%202.1-blue.svg)](https://github.com/BenchCAD-org/benchcad-2-main)
 
 </div>
 
 ---
 
-Six CAD tasks, 100 Core cases. The model works in a sandbox, writes one Python
-program per round, and hands in geometry or a schematic. Scoring is executed
-geometry against the reference, deterministic, with no LLM judge.
+[OriginShape](https://originshape.design) builds **Oscar**, an AI copilot for reverse engineering.
+Oscar reads a 3D scan and rebuilds the part as editable CAD:
+- It runs [in the browser](https://app.originshape.design).
+- It runs inside FreeCAD, through the open-source
+  [Oscar for FreeCAD](https://github.com/Originshape/Oscar-Freecad) workbench, where it builds a
+  native feature tree.
+- It is built into OriginShape Studio, our complete reverse-engineering studio, which is in
+  development.
 
-| Task | Input → Output | Metric |
+This repository is how we measure that kind of work. We use it to answer three questions about
+Oscar and about the AI models it can run on:
+- Does the part come out right?
+- How much does it cost?
+- How long does it take?
+
+The model or agent works in a sandbox and writes a program each round. The geometry it hands in
+is executed and scored against a reference part. The scoring is deterministic, with no AI judge.
+
+The harness, the sandbox, the scorers and the drawing-based tasks come from
+[BenchCAD](https://github.com/BenchCAD-org/benchcad-2-main), which we forked. See
+[Credits](#credits).
+
+## What we measure
+
+| Track | Input → output | Status |
 |---|---|---|
-| **T1** | a part drawing → the part (CadQuery) | `part_v1` |
-| **T2** | parts (STEP) + assembly drawing → the assembly | `asm_v1` |
-| **T3** | four rendered views → the part | `part_v1` |
-| **T4** | views of a mechanism → every part + the assembly | `avg_part × asm_v1` |
-| **T5** | part drawings + parts + assembly drawing → the assembly | `avg_part × asm_v1` |
-| **T6** | photos of a PCB → its schematic | `ecad_v2` |
+| **T7: text → part** | A written specification in mm goes in and a CadQuery part comes out, scored with `part_v1`. No image is shown, so a text-only model such as Sarvam's `sarvam-105b` takes the same task as a vision model. Some cases are **briefs**: they give the function, the dimensions that matter and the standards to follow, so the model has to work out the design intent. | 25 open dev cases |
+| **T8: scan → parametric CAD** | A 3D scan goes in, and a parametric model with its feature tree comes out. It will be scored on the geometry and on the feature tree, against how a human reverse engineer would model the part. It is where Oscar will be measured, on parts OriginShape supplies. | Planned |
+| **T1 to T6** (BenchCAD Core) | Drawings, views, photos and parts go in, and parts, assemblies or a schematic come out. These are BenchCAD's tasks, kept as they are. | From BenchCAD, see [`docs/BENCHCAD_CORE.md`](docs/BENCHCAD_CORE.md) |
 
-## Quick start
+Every result comes with its cost and time, not just its score:
+- **The score** carries its 95 % interval.
+- **Cost** is given per case and per solved case, at list price.
+- **The model's time** is given per case.
+- **Tokens** are counted with each provider's own tokenizer.
 
-Needs Docker, `libgl1`, and a Hugging Face account with
-[Core access](https://benchcad.com/access.html).
+Two charts plot score against cost and against time. Cost and score are never blended into one
+number. The definitions are in [Cost, tokens and time](docs/METRICS.md#cost-tokens-and-time).
+
+**Why we built it**
+- **Scan-to-CAD has no benchmark to measure against.** We need one for Oscar, and T8 is that
+  benchmark. T7 and the briefs are the step before it: they test whether a model can turn
+  engineering intent into an exact part.
+- **Choosing a model needs more than accuracy.** Oscar can run on several AI providers, and
+  choosing between them needs accuracy, cost and speed together. So every row of the leaderboard
+  shows all three.
+- **Text-only models need a fair task.** BenchCAD's tasks show drawings, photos and renders,
+  which a text-only model cannot read. T7 asks for the same kind of work in text alone.
+
+## Run it
+
+You need Docker, because the model's code runs in a sandbox, and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/BenchCAD-org/benchcad-2-main && cd benchcad-2-main
-export HF_TOKEN=...  GEMINI_API_KEY=...      # or ANTHROPIC_API_KEY / OPENAI_API_KEY
-tools/run_core.sh --model gemini/<model-id> --effort low,medium,high
+git clone https://github.com/Originshape/benchcad-benchmark && cd benchcad-benchmark
+cp .env.example .env            # put in the keys you have; .env is git-ignored
+uv run tools/bench.py --check   # which models would run, which keys are missing
+uv run tools/bench.py --models sarvam-105b --cases examples/task7/cases/case06 --rounds 10   # a cheap first run
+uv run tools/bench.py           # every enabled model with a key, on all 25 T7 cases
+uv run tools/bench.py --models oracle,dumb   # the whole path, with no key and no API call
 ```
 
-One command installs the environment, builds the sandbox, downloads and verifies the
-dataset, runs all 100 cases and scores them. Run it again to resume. The summary is
-`results/core/<model>/core_summary.json`; send that file to report a score.
+**Models.** The models are listed in [`models.toml`](models.toml), and their keys go in `.env`.
+- Sarvam, Z.ai, OpenAI, Anthropic, Google, xAI and OpenRouter work out of the box.
+- Any other OpenAI-compatible provider takes a few lines of TOML and no code.
+- Each model runs as its own harness process, under the same episode and scoring rules.
 
-| Flag | Meaning |
-|---|---|
-| `--model` | `anthropic/<id>`, `openai/<id>`, `gemini/<id>`, `xai/<id>`, `openrouter/<id>` |
-| `--effort` | comma-separated levels, one run each (default: the provider's full ladder) |
-| `--rounds` | default `60`, the published setting; anything else is a smoke run |
-| `--token-budget` | output tokens per case, thinking included; default `500000`, the published setting (`0` = none); anything else is a smoke run |
-| `--cases` | a task or case directory, for a subset |
-| `--set public` | run the Public set instead of Core |
-| `--dry-run` | check keys, dataset access and scorers; no API calls |
+**Results** go to `results/bench/<time>/`:
+- **`leaderboard.md` and `leaderboard.json`** give:
+  - the score and its 95 % interval;
+  - the mean for each difficulty tier, and the brief gap;
+  - cost per case and per solved case;
+  - model time and output tokens per case.
 
-How each provider's effort level is sent, auth options and the other flags:
-[`docs/RUNNING.md`](docs/RUNNING.md).
+  A second table shows the run's spend, the calls that failed or were retried, and where the time
+  went.
+- **`pareto_cost.svg` and `pareto_time.svg`** plot score against cost and against time. The models
+  that no other model beats on both axes are joined into the frontier.
 
-## Versions
+A run that stops part-way finishes with `--out <that dir> --resume`. The options are listed under
+[Several models at once](docs/RUNNING.md#several-models-at-once-modelstoml-and-toolsbenchpy).
 
-| Version | Tag | Use |
-|---|---|---|
-| **2.1** | [`v2.1`](https://github.com/BenchCAD-org/benchcad-2-main/releases/tag/v2.1) | Recommended. Reasoning carried across rounds; 60 rounds and 500k output tokens per case, both stated to the model, provisional. Task-6 scorer rule B; case files unchanged. |
-| 2.1-beta | [`v2.1-beta`](https://github.com/BenchCAD-org/benchcad-2-main/releases/tag/v2.1-beta) | Superseded: reasoning carried; 40 rounds and 500k output tokens per case. |
-| 2.0 | [`v2.0-core1`](https://github.com/BenchCAD-org/benchcad-2-main/releases/tag/v2.0-core1) | Only to reproduce the published reference lines (30 rounds, thinking not carried). |
+**The T7 cases.** [`examples/task7`](examples/task7/README.md) has twenty-five cases: five in each
+difficulty tier (easy, medium, hard, extreme), and the five extreme parts again as briefs.
+- The brief gap is the score on the full version of a part minus the score on its brief. It shows
+  how much a model depends on being given every dimension.
+- A case is admitted only if a rebuild from its text alone scores 0.99 or above against the
+  reference.
+- The cases are public, so a score on them is a development score.
 
-What each version pins (code commit, dataset revisions, scorer digest, limits):
-[`releases/`](releases/README.md).
+**Reading cost and time.**
+- *Cost* is list price, from [`tools/prices.json`](tools/prices.json) or `models.toml`.
+  - Each episode is costed at the price in effect on the day it started, and the prices are frozen
+    when the run starts.
+  - A price in rupees, such as Sarvam's, is converted at one dated rate.
+  - When no price covers the day, the cost is shown as unknown, never as 0.
+- *Model time* depends on the network and on the provider's load, so it is indicative and never
+  used to rank.
+- *Tokens* are each provider's own count, so they are not comparable across tokenizers.
 
-Don't mix versions or run from `main` for a reported score; check out a tag
-(`git checkout v2.1`). Every record and `core_summary.json` carry `harness_version`;
-scores from different versions are not comparable.
+Before you change a price, run `uv run tools/check_prices.py`. It compares the table with two
+public price lists.
 
-Two changes were made after `v2.1` was first cut, and the tag was moved onto them. The harness
-version is still 2.1, and the prompts, the limits, the metrics and the T6 scorer digest are
-unchanged by both.
+## Our research
 
-**Tooling only (2026-11-04): cost and token accounting.**
-`tools/prices.json` now holds the providers' long-context tiers (Claude Haiku 5.5 over 100,000 prompt
-tokens, `gpt-6-astra` over 272K; sources cited in the file), and `tools/core_score.py` prices each
-request at its own tier. Records now carry each call's sizes (`tokens.per_call`); older records are
-priced as an estimate and labelled so. The token means leave out replies the harness discarded and
-asked again for, reported apart as `discarded_*`. Nothing it touches decides a score, and
-`results/core_reference.json` is untouched.
+The [OriginShape blog](https://originshape.design/blog) has plain-language notes on reverse
+engineering. Three are close to what this benchmark measures:
+- [Scan to CAD, explained](https://originshape.design/blog/scan-to-cad-explained);
+- [Design intent: why a worn part isn't the drawing](https://originshape.design/blog/design-intent-reverse-engineering);
+- [Is your rebuilt CAD right? Check it before you cut metal](https://originshape.design/blog/check-reverse-engineered-cad).
 
-**Scoring (2026-11-05): two rules now hold where the code let them slip.** What changed is what
-counts as an answer and when a headline prints; no metric changed.
-- An episode that ends without a `submit` has no answer, Task 6 included. `harness/run.py` used to
-  take a `pred_graph.json` it found in the working directory as the answer whenever the episode
-  reported none, which scored an episode that exported the graph in a round and then never submitted,
-  and one whose submitted program wrote the file and then failed.
-- Every rep of a case must resolve before `tools/core_score.py` prints a headline. A rep whose record
-  did not resolve (a scorer timeout, an infrastructure failure) used to be dropped when another rep
-  of the same case had, so a line could be a mean over 3 reps of one case and 2 of another with
-  nothing saying so. Such a case is now pending, named by rep, and `--provisional` says over what.
+## Credits
 
-Records already written keep their scores: these rules apply to runs made from here on.
-`results/core_reference.json` keeps the published 2.0 lines as they were measured, under the harness
-that ran them -- one of them, `openai/gpt-6-astra` at `max`, has one Task-6 cell (0.5008) that the
-old fallback scored; under the rule above its T6 column would read 0.4222 and its line 0.5893.
+**BenchCAD.** This repository is a fork of [BenchCAD 2.1](https://github.com/BenchCAD-org/benchcad-2-main),
+by the BenchCAD team ([benchcad.com](https://benchcad.com)). The following are their work, and the
+credit for them is theirs:
+- the episode harness and the sandbox;
+- the `part_v1`, `asm_v1` and `ecad_v2` scorers;
+- tasks T1 to T6;
+- the Core dataset and its published lines.
 
-## Public set
+Their instructions for running and reporting Core are in
+[`docs/BENCHCAD_CORE.md`](docs/BENCHCAD_CORE.md).
+- A Core score you report should be run from one of their release tags (`v2.1` is the current one).
+- The Core dataset needs their [access approval](https://benchcad.com/access.html), and this
+  repository does not redistribute it.
+- For questions about T1 to T6, Core or their leaderboard, contact the BenchCAD team at
+  benchcad.team@gmail.com.
 
-[`BenchCAD/benchcad-2.0-public`](https://huggingface.co/datasets/BenchCAD/benchcad-2.0-public):
-100 more cases, same tasks and scorers, no overlap with Core. Accept its terms once
-(one click, no review), then add `--set public`. Its scores are for trying the harness,
-not for reporting. Nine samples also ship in `examples/`, no download needed.
+**What we changed in their code.** Every record now carries timing and cost fields, and the price
+table was corrected and extended. The T1 to T6 prompts, limits and scorers are unchanged. The cost
+figures that `tools/core_score.py` prints can differ from upstream's.
 
-## Rounds
-
-60 rounds and 500k output tokens per case, thinking included: the case ends at a `submit` or at
-whichever limit runs out first, checked between calls. The prompt states both limits, and that a
-case that ends without a `submit` scores 0. (Since 2026-10-18, 2.1; 2.1-beta: 40 rounds and
-500k; 2.0, before 2026-10-16: 30 rounds, no token budget.) Each observation starts
-`Round N/60 · output tokens spent / 500,000`. A reply the harness throws away and asks again for
-(no executable block, a broken stream) does not count against the budget. A case that ends without a `submit` has no answer. A call that fails for infrastructure reasons (network, server error,
-stalled stream) is retried and does not count as a round. (Changed 2026-10-12.)
-
-Each round the model gets its earlier reasoning back, as its provider returned it:
-Anthropic's thinking blocks with their signatures, OpenAI's encrypted reasoning items,
-Gemini's thought signatures, OpenRouter's `reasoning_details`. (Changed 2026-10-15; before,
-only the text went back.)
-
-## Reproducing the published lines
-
-`results/core_reference.json` holds the published lines: harness 2.0, 30 rounds, all 100 Core cases,
-run before the 2026-10-15 change above -- a different setting from today's 60 rounds and 500k tokens.
-Claude lines are one rep; `openai/gpt-6-astra` is the mean of 3 reps (T6: 1 rep), with
-the spread in `noise_note`. `run_core` prints the published line beside yours. To rerun
-them in their own setting, check out `v2.0-core1` first:
-
-```bash
-git checkout v2.0-core1
-tools/run_core.sh --model anthropic/claude-opus-5-5     # ANTHROPIC_API_KEY
-tools/run_core.sh --model openai/gpt-6-astra            # OPENAI_API_KEY
-```
+**gNucleus.** T7's case01 to case12 come from gNucleus' [Parametric CAD Bench](https://huggingface.co/datasets/gnucleus-ai/cad-gen-freecad),
+© gNucleus AI, Inc., under the Apache License 2.0. The licence and the changes we made are in
+[`examples/task7`](examples/task7/README.md). case13 to case25 were written for this repository.
 
 ## More
 
-- `docs/RUNNING.md`: providers, flags, clocks, running your own agent.
-- `own_agent/`: **Customized harness** -- Core 2.1 as Harbor tasks for an agent of your choice (Claude
-  Code, Codex, Gemini CLI, ...), with 500k output tokens per case metered at the model API. Its scores are
-  reported apart from `run_core`'s.
-- `docs/METRICS.md`: every metric. `docs/CASE_FORMAT.md`: a case and a submission.
+- [`docs/RUNNING.md`](docs/RUNNING.md): providers, flags, clocks, `models.toml` and
+  `tools/bench.py`, and running your own agent.
+- [`docs/METRICS.md`](docs/METRICS.md): every metric, and the cost, token and time figures.
+- [`docs/CASE_FORMAT.md`](docs/CASE_FORMAT.md): a case and a submission.
 - `envs/<task>/TASK.md`: the prompt each task gives the model.
 
-Contact: benchcad.team@gmail.com
+OriginShape: [originshape.design](https://originshape.design) ·
+[contact](https://originshape.design/contact) · [X](https://x.com/originshape) ·
+[YouTube](https://www.youtube.com/@originshape) · [GitHub](https://github.com/Originshape)

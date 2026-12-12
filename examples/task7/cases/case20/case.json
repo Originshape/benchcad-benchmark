@@ -1,0 +1,54 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case20",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "complexity": {
+  "faces": 84,
+  "edges": 152,
+  "surfaces": {
+   "cone": 1,
+   "cylinder": 32,
+   "plane": 51
+  },
+  "spec_numbers": 245,
+  "spec_words": 1547
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "f7a4a3c563ebb5dcb3df1ee7433e9cca837a9dd617deb24790ae193743a39fd2"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "3cb3630badf2ebc7f62633da239d67cb8e665d5c5a123f02097c5268b672f196"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "Hydraulic manifold block with a cartridge-valve cavity. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

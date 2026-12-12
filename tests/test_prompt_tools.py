@@ -5,17 +5,20 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from envs.common.episode import tools_help  # noqa: E402
+from envs.common.episode import shows_images, tools_help  # noqa: E402
 from envs.common.sandbox import TOOLS_PY  # noqa: E402
 
 STAGED = set(re.findall(r"^def (\w+)\(", TOOLS_PY, re.M))
 
 
 def test_advertised_tools_are_staged():
+    """crop cuts from an input image: a task that shows none (T7, a written
+    specification) is not offered it."""
     for case in sorted((REPO / "tests/fixtures").glob("t*/*/case.json")):
         advertised = set(re.findall(r"^\s*(?:tools\.py\s+)?(\w+)\(", tools_help(case.parent), re.M))
         assert advertised <= STAGED, (case.parent, advertised - STAGED)
-        assert {"export", "crop"} <= advertised
+        assert "export" in advertised, case.parent
+        assert ("crop" in advertised) == shows_images(case.parent), case.parent
 
 
 def test_no_renderer_means_no_render_lines():

@@ -22,7 +22,7 @@ def test_example_validates(case):
 
 def test_fixtures_cover_every_task():
     envs = {load_case(c).manifest["env"] for c in CASES}
-    assert {e[:2] for e in envs} == {"t1", "t2", "t3", "t4", "t5", "t6"}
+    assert {e[:2] for e in envs} == {"t1", "t2", "t3", "t4", "t5", "t6", "t7"}
 
 
 def test_no_legacy_layout_in_fixtures():
@@ -163,3 +163,46 @@ def test_parts_list_item_is_read_in_the_item_column(tmp_path):
     pdf = tmp_path / "drawing.pdf"
     doc.save(str(pdf))
     assert sheet_parts_list(pdf) == {"1": "part_01", "2": "part_02", "3": "part_03", "4": "part_04"}
+
+
+def test_a_brief_names_a_full_case_of_the_same_part(tmp_path):
+    """detail: brief needs pair, the full case beside it with the same gt;
+    a pair whose gt differs is an error, a missing one a warning."""
+    import json
+    import shutil
+    from envs.common.caseformat import sha256, write_manifest
+    full, brief = tmp_path / "case01", tmp_path / "case02"
+    for d in (full, brief):
+        shutil.copytree(REPO / "tests/fixtures/t7/case1", d)
+    m = json.loads((brief / "case.json").read_text())
+
+    def manifest(**kw):
+        b = {k: m[k] for k in ("env", "kind", "source")}
+        return write_manifest(brief, id="case02", difficulty="easy", **b, **kw)
+
+    with pytest.raises(ValueError):
+        manifest(detail="brief")                      # no pair
+    with pytest.raises(ValueError):
+        manifest(detail="full", pair="case01")        # a pair on a full case
+    with pytest.raises(ValueError):
+        manifest(detail="terse", pair="case01")
+    for d, name in ((full, "case01"), (brief, "case02")):
+        fm = json.loads((d / "case.json").read_text())
+        fm["id"] = name
+        (d / "case.json").write_text(json.dumps(fm))
+    manifest(detail="brief", pair="case01")
+    rep = check_case(brief)
+    assert rep.ok, rep.errors
+    assert json.loads((brief / "case.json").read_text())["pair"] == "case01"
+
+    m2 = json.loads((brief / "case.json").read_text())
+    m2["pair"] = "case09"
+    (brief / "case.json").write_text(json.dumps(m2))
+    rep = check_case(brief)
+    assert rep.ok and any("case09" in w for w in rep.warnings)
+
+    m2["pair"] = "case01"
+    (brief / "gt/gt.step").write_bytes(b"x")          # not the full case's gt
+    m2["gt"][0]["sha256"] = sha256(brief / "gt/gt.step")
+    (brief / "case.json").write_text(json.dumps(m2))
+    assert any("its gt differs" in e for e in check_case(brief).errors)

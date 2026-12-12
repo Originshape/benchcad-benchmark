@@ -1,0 +1,62 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case21",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "detail": "brief",
+ "pair": "case16",
+ "complexity": {
+  "faces": 80,
+  "edges": 185,
+  "surfaces": {
+   "cone": 6,
+   "cylinder": 38,
+   "plane": 32,
+   "sphere": 1,
+   "torus": 3
+  },
+  "spec_numbers": 21,
+  "spec_words": 507
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "0fd7fcbc2678503a8c8d1e273744f75bbb693e0a8174310c53f6c01e90066e1e"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "4c62056f7b132c65733eaf53dd75d1b4105665c782d0837d6dcbce9816f3df8a"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 0.999677,
+   "rebuilds": {
+    "opus": 1.0,
+    "sonnet": 0.999677
+   },
+   "admit_at": 0.99,
+   "how": "two independent CadQuery rebuilds from input/spec.md (the brief) alone, by two different models, neither of which saw the reference program, its STEP or case16's full text, each scored against gt/gt.step; the score is the lower of the two"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "flanged three-way (tee) valve body: the brief of case16, the same part. Text written for this repository: see provenance/ and examples/task7/README.md."
+}

@@ -24,7 +24,7 @@
     },
     "env": {
       "type": "string",
-      "pattern": "^t[1-6](_[a-z0-9_]+)?$"
+      "pattern": "^t[1-7](_[a-z0-9_]+)?$"
     },
     "kind": {
       "enum": [
@@ -39,6 +39,30 @@
         "null"
       ],
       "description": "T3/T4 parametric family; null otherwise."
+    },
+    "difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard",
+        "extreme"
+      ],
+      "description": "T7: the case's difficulty tier (tools/text2part/README.md has the rubric); absent on other tasks."
+    },
+    "detail": {
+      "enum": [
+        "full",
+        "brief"
+      ],
+      "description": "T7: how much the input says. full (also when absent) states every dimension; brief states the function, the dimensions that matter and the standards and relations the rest follows from."
+    },
+    "pair": {
+      "type": "string",
+      "description": "T7, a brief only: the id of the full case of the same part, in the same directory; the two have the same gt."
+    },
+    "complexity": {
+      "type": "object",
+      "description": "T7: measured numbers behind the tier (B-rep faces and edges, surface kinds, numbers in the spec)."
     },
     "units": {
       "const": "mm"

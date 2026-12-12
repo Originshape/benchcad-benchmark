@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case09",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "medium",
+ "complexity": {
+  "faces": 39,
+  "edges": 66,
+  "surfaces": {
+   "cylinder": 14,
+   "plane": 25
+  },
+  "spec_numbers": 18,
+  "spec_words": 111
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "6dc7ab870aa7ceae5c0a0665aeb14c4dcb9fd2a2b20e5d1cfd2edee6167c76bc"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "8d5a61310425c6b6b3ed50f0d3e56c87a922f1c4990ffe6214a46d025e1fd6ea"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "lego brick. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

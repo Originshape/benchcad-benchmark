@@ -23,6 +23,7 @@ layout the task asks for, scores exactly 1.0 (`tests/test_oracle_exactness.py`).
 | T4 views → parts + assembly | `avg_part × asm_v1` | pinned | scale free |
 | T5 drawings + parts → assembly | `avg_part × asm_v1` | free | `avg_part` over the modelled types only |
 | T6 board → schematic | `ecad_v2` | — | graph match (`envs/t6_pcb2schematic/TASK.md`; position mode: `TASK_position.md`; scoring change: `docs/T6_SCORING.md`) |
+| T7 specification → part | `part_v1` | free | `0.8 iou24_norm + 0.2 topology`, as T1. Not in the headline: `volume_ratio` and `extent_ratios` (candidate / reference, extents sorted), because `part_v1` does not charge absolute size and a specification gives it (`[verify] size_diagnostics`) |
 
 ## part_v1 (T1, T3; and per part inside T2, T4, T5)
 
@@ -197,6 +198,75 @@ activation digest that does not match, or, through the verifier's legacy mode,
 an unfinished search); `held` (no number: ecad has no spatial reference).
 
 A position-mode T6 mean covers the boards that carry a spatial reference; a board without one is not in it, so a position-mode mean is not comparable with an all-board mean.
+
+## Cost, tokens and time
+
+The score is the only number models are ranked by. `tools/bench.py` puts what each score
+cost, the tokens it used and the time the model took beside it. These figures are never
+combined with the score into one number. The definitions are versioned as
+`METRICS_VERSION = "bench-efficiency-1 (2026-12-12)"`, and `leaderboard.json` carries the tag.
+
+**The unit.** An episode is one rep of one case. A per-case figure averages a case's reps
+first, then averages over the resolved cases (scored, or no answer, which scores 0). A pending
+case is not in any per-case figure, but its spend is in the run's spend.
+
+**Cost** is the list price in USD, standard tier. The price comes from `models.toml` or
+[`tools/prices.json`](../tools/prices.json), and is frozen into `bench.json` when the run starts.
+
+- *Pricing a call.* Each call is priced at its own size (`tokens.per_call`):
+  - uncached input at `input`;
+  - cache reads at `cached`;
+  - cache writes at `cache_write`;
+  - output, thinking included, at `output`.
+
+  A request whose prompt is over the model's long-context threshold pays the long-context
+  rates on every one of its tokens. A record from before cache writes were recorded pays the
+  write rate on all its uncached input.
+- *The day.* An episode is costed at the price in effect on the UTC day it started
+  (`started_at`). When no price covers that day, the cost is unknown, never 0.
+- *Currency.* A price in another currency is kept in that currency and converted at the
+  table's one dated rate (`_fx`).
+- **cost/case**: the mean cost of a case's episode.
+- **cost/solved**: the resolved episodes' cost divided by the number of them that scored
+  0.90 or above (cost-of-pass). It is ∞ when none did.
+- **run spend**: every record's cost, including pending and errored episodes and the
+  attempts `--resume` replaced (`prior_attempts`). It is what the run cost, not a
+  per-case figure.
+- Flags on a cost:
+  - `~` estimated: a model priced by prompt length, with a record that has no per-call sizes.
+  - `?` lower bound: a call failed after the request was accepted, or sent no usage
+    (`tokens.calls_usage_unknown`), and what it billed is unknown.
+  - `†` imputed: the model is billed by a subscription plan and costed at another model's
+    list price (`price_as`).
+
+**Tokens** are the provider's own counts. They are not comparable across tokenizers.
+
+- `out tok/case` includes thinking. The share of it the provider reports as reasoning is
+  shown where the provider reports it.
+- A reply the harness threw away and asked again for (`discarded`) is in the cost, because
+  it was billed. It is not in the token means.
+- `cache hit` is cached input over all input.
+
+**Time** is measured from the harness's machine, so it is indicative: it is never a rank,
+and it is not comparable across machines or days. The record's `time` splits the episode's
+wall seconds:
+
+- `model`: calls that answered;
+- `failed_calls`;
+- `waits`: 429 waits and backoff;
+- `sandbox`, `sandbox_wait`: the model's programs, and the queue for an execution slot;
+- `other`.
+
+`model time/case` is the median over the cases of `time.model`, with the 90th percentile
+next to it.
+
+**Uncertainty.** `95% CI` on the score, cost/case and cost/solved is a bootstrap over the
+cases: 2,000 resamples, seed 0. With a few dozen cases it is wide. Two models whose
+intervals overlap are not told apart.
+
+**Charts.** `pareto_cost.svg` and `pareto_time.svg` plot score against cost/case and against
+model time per case, on a log scale. The frontier joins the models that no other model
+beats on both axes.
 
 ## Versions
 

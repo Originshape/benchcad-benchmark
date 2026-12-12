@@ -19,7 +19,7 @@ from envs.tasks import (AVG_PART_TYPES, METRICS, POSE_MODES, SCALES,  # noqa: E4
 
 KINDS = {"part", "assembly", "ecad"}
 ORIENT = {"free", "pinned", "n/a"}          # n/a: the answer is not geometry (T6)
-GIVEN = {"nothing_3d", "purchased_parts_step", "all_parts_step", "renders_only"}
+GIVEN = {"nothing_3d", "purchased_parts_step", "all_parts_step", "renders_only", "text_spec"}
 SPLIT = {"open", "heldout"}
 RENDERER = {"none", "shared"}
 

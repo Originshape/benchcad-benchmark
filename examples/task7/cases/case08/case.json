@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case08",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "medium",
+ "complexity": {
+  "faces": 14,
+  "edges": 27,
+  "surfaces": {
+   "cylinder": 9,
+   "plane": 5
+  },
+  "spec_numbers": 13,
+  "spec_words": 81
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "3adc82251dbaf7e6952a860e260549cccc56f1077aee3767549d09313d91eeca"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "625dd49a4c48c8d3369b0736758345e0d3b8864fdf06a45a1475851b2f7cd0a8"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "socket weld flange. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

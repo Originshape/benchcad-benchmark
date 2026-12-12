@@ -1,0 +1,11 @@
+{
+ "source": "written for this repository",
+ "name": "gearbox housing",
+ "license": "the repository's own terms",
+ "files": {
+  "reference_program": "provenance/reference.py"
+ },
+ "changes": [
+  "gt/gt.step: provenance/reference.py's `result`, exported to STEP by cadquery"
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case16",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "complexity": {
+  "faces": 80,
+  "edges": 185,
+  "surfaces": {
+   "cone": 6,
+   "cylinder": 38,
+   "plane": 32,
+   "sphere": 1,
+   "torus": 3
+  },
+  "spec_numbers": 218,
+  "spec_words": 1577
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "734d6343cb22e59b25fecc545738a251d1b28feaed5a2e5b2a7aef642e37ab95"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "4c62056f7b132c65733eaf53dd75d1b4105665c782d0837d6dcbce9816f3df8a"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "flanged three-way (tee) valve body. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

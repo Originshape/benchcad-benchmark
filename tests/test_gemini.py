@@ -95,7 +95,8 @@ def test_usage_counts_thoughts_as_output_and_the_cache_and_returns_only_the_answ
     out = R.gemini_call("gemini-3.8-flash", None, usage, "k")("sys", TURNS)
     assert out == FENCE, "a thought part is never the answer"
     u = {k: v for k, v in usage[0].items() if k != "seconds"}
-    assert u == {"input_tokens": 1000, "cached_tokens": 400, "output_tokens": 250, "thoughts_tokens": 200}
+    assert u == {"input_tokens": 1000, "cached_tokens": 400, "output_tokens": 250, "thoughts_tokens": 200,
+                 "reasoning_tokens": 200}
 
 
 def test_the_log_lines_are_the_ones_the_watchers_parse(monkeypatch, capsys):

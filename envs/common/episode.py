@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 from .sandbox import Sandbox, _regular
@@ -89,6 +90,16 @@ Each reply is exactly one fenced block and nothing outside it:
              Ends the episode; this is what is scored. An episode that
              ends without a ```submit has no answer and scores 0.
 """
+
+# A task that shows the model no image (task.toml [tools] observation_images =
+# false: T7, whose input is a written specification) says so in place of the
+# PNG sentence above, and nothing else in the prompt changes. A text-only model
+# can then take the task as it is posed, and a vision model gets no rendering
+# channel the text-only one lacks, so the two are scored on the same task.
+_PNG_SENTENCE = ("and every PNG it wrote\n"
+                 "             at the top level of the directory, each with its file name; a\n"
+                 "             PNG written anywhere else is not shown.")
+_NO_PNG_SENTENCE = "and nothing\n             else: no image is shown on this task."
 
 
 # Every input image is a seed image; there is no cap. A case's inputs are the
@@ -299,12 +310,14 @@ def discard_since(call_fn, n: int, why: str) -> None:
         u.setdefault("discarded", why)
 
 
-def _observation(rnd, res, max_rounds, spent=0, token_budget=None):
+def _observation(rnd, res, max_rounds, spent=0, token_budget=None, images=True):
     parts = [f"{round_status(rnd, max_rounds, spent, token_budget)} -- exit {res.returncode}"]
     if res.stdout.strip():
         parts.append(f"stdout:\n{_limit_output(res.stdout)}")
     if res.stderr.strip():
         parts.append(f"stderr:\n{_limit_output(res.stderr)}")
+    if not images:              # a task that shows no image (shows_images)
+        return "\n\n".join(parts), []
     if res.images:
         # Every PNG the round wrote is attached, newest first, and stays in
         # the conversation for the rest of the episode. A cap (three by name,
@@ -339,9 +352,31 @@ def tools_help(case_dir: Path) -> str:
                   "  views(step, png)             -> four-orientation 2x2 sheet, the reference's renderer and angles"]
     has_sheets = any(str(i).endswith(".pdf") or "drawing" in str(i)
                      for i in (task.get("task") or {}).get("inputs", []))
-    lines.append("  crop(png, (l, t, r, b)[, out]) -> a PNG of that box, in the file's own pixel coordinates"
-                 + (" (a sheet file is larger than shown; the crop is cut from the 2x master under hires/)" if has_sheets else ""))
+    # crop is staged on every task, but a PNG is only worth cutting where it is shown
+    if (task.get("tools") or {}).get("observation_images", True) is not False:
+        lines.append("  crop(png, (l, t, r, b)[, out]) -> a PNG of that box, in the file's own pixel coordinates"
+                     + (" (a sheet file is larger than shown; the crop is cut from the 2x master under hires/)" if has_sheets else ""))
     return "\n".join(lines)
+
+
+def shows_images(case_dir: Path) -> bool:
+    """Whether the model is shown any image on this task: task.toml [tools]
+    observation_images, true unless a task declares it false. Declared, never
+    inferred from the inputs: a T7 case has no PNG input, but a PNG its own
+    code wrote would still be attached every round unless the task says not."""
+    from envs.common.score_case import load_task
+    v = ((load_task(Path(case_dir)) or {}).get("tools") or {}).get("observation_images", True)
+    return v is not False
+
+
+def _inline_text(case_dir: Path, staged: Path) -> str:
+    """task.toml [task] inline: the input files whose text the first message
+    carries verbatim, each under its file name (T7: spec.md, the task's whole
+    input). They stay on disk as well, like every input. Empty when the task
+    inlines nothing -- the first message is then "Begin." as on every other task."""
+    from envs.common.score_case import load_task
+    names = ((load_task(Path(case_dir)) or {}).get("task") or {}).get("inline", [])
+    return "\n\n".join(f"{n}:\n\n{(Path(staged) / n).read_text(encoding='utf-8').strip()}" for n in names)
 
 
 # What ```submit has to contain, per task kind: one wording for the system
@@ -475,6 +510,11 @@ HANDOFF_PROMPT = """Here are the answers the other agent provided.
 {answers}
 
 Continue working on this task from where the previous agent left off. You can no longer ask questions. The images from the earlier rounds are no longer in this conversation; their files are still in the directory, and any PNG you write at the top level is shown to you. Reply with one fenced block."""
+# The same hand-off on a task that shows no image (shows_images): there were no
+# images to lose, and none is shown.
+_HANDOFF_IMAGES = (" The images from the earlier rounds are no longer in this conversation; their files are "
+                   "still in the directory, and any PNG you write at the top level is shown to you.")
+HANDOFF_PROMPT_NO_IMAGES = HANDOFF_PROMPT.replace(_HANDOFF_IMAGES, "")   # tests/test_text2part.py checks it took
 
 
 def _est_tokens(system: str, turns: list) -> int:
@@ -500,12 +540,18 @@ def _needs_summary(call_fn) -> tuple[bool, int, int]:
     limit = getattr(call_fn, "context_tokens", None)
     if not usage or not limit:
         return False, 0, limit or 0
-    last = int(usage[-1].get("input_tokens", 0) or 0)
+    # The last call that reported its prompt: a failed or usage-less call
+    # (harness.run records it with its seconds and no token counts) says
+    # nothing about the size of the conversation.
+    sized = next((u for u in reversed(usage) if "input_tokens" in u), None)
+    if sized is None:
+        return False, 0, limit
+    last = int(sized.get("input_tokens", 0) or 0)
     return limit - last < SUMMARIZE_FREE_TOKENS, last, limit
 
 
 def _summarize(call_fn, system: str, turns: list, brief: str, box: Sandbox,
-               rounds: list, why: str, log_n: int) -> list:
+               rounds: list, why: str, log_n: int, images: bool = True) -> list:
     """Terminus 2's three steps; returns the new conversation."""
     limit = getattr(call_fn, "context_tokens", None)
     history = list(turns)
@@ -537,7 +583,8 @@ def _summarize(call_fn, system: str, turns: list, brief: str, box: Sandbox,
     return [seed,
             {"role": "user", "text": q_prompt, "images": []},
             {"role": "assistant", "text": questions, "images": []},
-            {"role": "user", "text": HANDOFF_PROMPT.format(answers=answers), "images": []}]
+            {"role": "user", "text": (HANDOFF_PROMPT if images else HANDOFF_PROMPT_NO_IMAGES).format(answers=answers),
+             "images": []}]
 
 
 def _models_round(e: Exception) -> bool:
@@ -595,6 +642,12 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
                            tools_help=tools_help(case_dir),
                            submit_what=_submit_what(case_dir),
                            limits=limits_text(max_rounds, token_budget), cq_version=SANDBOX_CQ_VERSION)
+    images = shows_images(case_dir)
+    if not images:
+        if _PNG_SENTENCE not in system:
+            raise RuntimeError("SYSTEM no longer contains _PNG_SENTENCE: update it, or the prompt "
+                               "of a task that shows no image would still promise images")
+        system = system.replace(_PNG_SENTENCE, _NO_PNG_SENTENCE)
     answer = ANSWER[kind]
     # Images must be collected RECURSIVELY. T5's part drawings live in the
     # part_drawings/ subdirectory; the original scan was top-level only, so the
@@ -602,11 +655,26 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
     # part drawing -- it received one assembly drawing and the reference views,
     # and the premise of the task disappeared. Subdirectory images are part of
     # the prompt too.
-    seed_imgs = _seed_images(box.dir)
-    turns = [{"role": "user", "text": "Begin.", "images": seed_imgs,
+    seed_imgs = _seed_images(box.dir) if images else []
+    # A task whose input is text (T7's spec.md) has it in the first message; the
+    # summary calls get it with the brief, since their fresh agent never sees
+    # that message.
+    inline = _inline_text(case_dir, box.dir)
+    turns = [{"role": "user", "text": "Begin." + (f"\n\n{inline}" if inline else ""), "images": seed_imgs,
               "image_labels": [p.relative_to(box.dir).as_posix() for p in seed_imgs]}]
+    brief = f"{task_brief.strip()}\n\n{inline}" if inline else task_brief
 
     rounds, submitted = [], ""
+    # Sandbox time, apart from the model's: each program's own run and the
+    # wait for an exec slot (Sandbox.run; the record's `time`). A round's
+    # `call_s` is its model call from request to reply, retries included.
+    sandbox = {"execs": 0, "exec_seconds": 0.0, "exec_wait_seconds": 0.0}
+
+    def ran(res) -> None:
+        sandbox["execs"] += 1
+        sandbox["exec_seconds"] += float(getattr(res, "seconds", 0.0) or 0.0)
+        sandbox["exec_wait_seconds"] += float(getattr(res, "wait_seconds", 0.0) or 0.0)
+
     dead = 0                     # consecutive failed calls, of any kind
     blocked = 0                  # consecutive rounds the provider withheld on policy
     infra = 0                    # infrastructure failures this episode
@@ -628,7 +696,7 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
             print(f"      last request {last_tokens:,} tokens of a {limit:,} context; "
                   f"summarising proactively", flush=True)
             summaries += 1
-            turns = _summarize(call_fn, system, turns, task_brief, box, rounds, "proactive", summaries)
+            turns = _summarize(call_fn, system, turns, brief, box, rounds, "proactive", summaries, images)
         # A failed call must not cost the case. Measured in v2: PART-0043 /
         # -0199 / -0211 all hit a stream interruption on the first call (the
         # provider never sent response.completed), the exception propagated
@@ -641,6 +709,7 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
         # and the exception is allowed out (the case is an error, re-run by
         # --resume, never a score).
         n_usage = len(getattr(call_fn, "usage", None) or [])
+        t_call = time.perf_counter()
         try:
             try:
                 raw = call_fn(system, turns)
@@ -649,7 +718,7 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
                     raise
                 print(f"      context length error ({str(e)[:80]}); summarising", flush=True)
                 summaries += 1
-                turns = _summarize(call_fn, system, turns, task_brief, box, rounds, "reactive", summaries)
+                turns = _summarize(call_fn, system, turns, brief, box, rounds, "reactive", summaries, images)
                 raw = call_fn(system, turns)
             dead = blocked = 0
         except Exception as e:                           # noqa: BLE001
@@ -698,6 +767,7 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
                                          if token_budget else "")})
             rnd += 1
             continue
+        call_s = round(time.perf_counter() - t_call, 1)
         # The raw reply must be archived. When no parsable block comes back
         # (no_block), without it there is no way to tell whether the model
         # wrote nothing, used a different fence, or was truncated -- measured:
@@ -711,12 +781,12 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
         py, sub = _blocks(raw)
         if sub is not None:
             submitted = sub
-            rounds.append({"round": rnd, "action": "submit"})
+            rounds.append({"round": rnd, "action": "submit", "call_s": call_s})
             ended_by = "submit"
             rnd += 1
             break
         if py is None:
-            rounds.append({"round": rnd, "action": "no_block"})
+            rounds.append({"round": rnd, "action": "no_block", "call_s": call_s})
             # This nudge must RESTATE THE FORMAT IN FULL, not just say "not
             # found". A first-round parse failure is self-reinforcing: the
             # model receives a nudge instead of an observation, stays in prose
@@ -738,8 +808,10 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
             rnd += 1
             continue
         res = box.run(py, timeout=exec_timeout)
-        rounds.append({"round": rnd, "action": "exec", "rc": res.returncode})
-        text, imgs = _observation(rnd, res, max_rounds, output_tokens(call_fn), token_budget)
+        ran(res)
+        rounds.append({"round": rnd, "action": "exec", "rc": res.returncode, "call_s": call_s,
+                       "exec_s": getattr(res, "seconds", None)})
+        text, imgs = _observation(rnd, res, max_rounds, output_tokens(call_fn), token_budget, images)
         turns.append({"role": "user", "text": text, "images": imgs})
         rnd += 1
 
@@ -762,6 +834,7 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
     step = None
     if submitted.strip():
         res = box.run(submitted + FINALISE, timeout=exec_timeout)
+        ran(res)
         if res.ok:
             step = _artifact(box)
         if step is None:
@@ -773,6 +846,11 @@ def run_episode(case_dir: Path, work_dir: Path, call_fn,
            "artifact": (None if step is None else
                         "submission_directory" if step.is_dir() else "step"),
            "rounds": rounds, "submitted": bool(submitted),
-           "ended_by": ended_by, "output_tokens": output_tokens(call_fn)}
+           "ended_by": ended_by, "output_tokens": output_tokens(call_fn),
+           # The model's rounds played (an infrastructure failure asked again
+           # is not one), the summaries made, and the sandbox's time.
+           "rounds_played": rnd - 1, "summaries": summaries,
+           "execs": sandbox["execs"], "exec_seconds": round(sandbox["exec_seconds"], 1),
+           "exec_wait_seconds": round(sandbox["exec_wait_seconds"], 1)}
     (box.log_dir / "episode.json").write_text(json.dumps(out, indent=1))
     return out

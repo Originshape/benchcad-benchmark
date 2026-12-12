@@ -1,0 +1,62 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case24",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "detail": "brief",
+ "pair": "case19",
+ "complexity": {
+  "faces": 74,
+  "edges": 175,
+  "surfaces": {
+   "cone": 4,
+   "cylinder": 31,
+   "other": 4,
+   "plane": 23,
+   "torus": 12
+  },
+  "spec_numbers": 19,
+  "spec_words": 493
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "18f0a51903eadfd8181a50c1e5d53f8442947ed053001baa969403f0c39bcccb"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "3080318f662f47f6a7d10697f344a57c9520675d830f2c7b0b0f8ad0b1c4dd60"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "rebuilds": {
+    "opus": 1.0,
+    "sonnet": 1.0
+   },
+   "admit_at": 0.99,
+   "how": "two independent CadQuery rebuilds from input/spec.md (the brief) alone, by two different models, neither of which saw the reference program, its STEP or case19's full text, each scored against gt/gt.step; the score is the lower of the two"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "One-piece I-beam connecting rod: the brief of case19, the same part. Text written for this repository: see provenance/ and examples/task7/README.md."
+}

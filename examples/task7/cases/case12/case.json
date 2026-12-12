@@ -1,0 +1,54 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case12",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "hard",
+ "complexity": {
+  "faces": 124,
+  "edges": 363,
+  "surfaces": {
+   "cylinder": 41,
+   "other": 40,
+   "plane": 43
+  },
+  "spec_numbers": 14,
+  "spec_words": 158
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "f490b430d2554a4a8b19a20088b10bf7e3cd5dceab9abf4e0da826c30de2ab99"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "046af936279526abe266374260f25918d1642c4ed375f1ebcace203779ee804c"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 0.999661,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "shaft with spur gear. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

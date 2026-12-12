@@ -1,0 +1,54 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case15",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "hard",
+ "complexity": {
+  "faces": 63,
+  "edges": 129,
+  "surfaces": {
+   "cone": 2,
+   "cylinder": 31,
+   "plane": 30
+  },
+  "spec_numbers": 208,
+  "spec_words": 1434
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "aa4b033ea89349289319e5aeeb69b4f618edcb2ea088efc3f6acea3c058da76a"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "72cff1c76602a864530820b8db60482a6eb39066f2df928e62f77ef1dde4446c"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "camshaft. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

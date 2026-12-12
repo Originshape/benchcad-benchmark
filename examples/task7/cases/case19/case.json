@@ -1,0 +1,56 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case19",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "complexity": {
+  "faces": 74,
+  "edges": 175,
+  "surfaces": {
+   "cone": 4,
+   "cylinder": 31,
+   "other": 4,
+   "plane": 23,
+   "torus": 12
+  },
+  "spec_numbers": 248,
+  "spec_words": 1661
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "19f8976c4442ef6df9aa648876d03a8ad7cbf9bfb3535d72acf23d746c7efebb"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "3080318f662f47f6a7d10697f344a57c9520675d830f2c7b0b0f8ad0b1c4dd60"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, by an author who never saw the reference program or its STEP, scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "One-piece I-beam connecting rod. Text and reference written for this repository: see provenance/ and examples/task7/README.md."
+}

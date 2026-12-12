@@ -12,6 +12,15 @@ available under an agreement: [benchcad.com/access.html](https://benchcad.com/ac
 it runs with `tools/run_core.sh`. Aligning on these samples and scoring well on them
 says the *plumbing* agrees, not that a model is good.
 
+`task7/` is separate: twenty-five open cases for T7, a written specification → the part,
+the text-only track. There are five per difficulty tier, plus briefs of the five extreme
+parts: the same parts and reference solids, described by function, key dimensions,
+standards and relations instead of every coordinate. Twelve come from a public Apache-2.0
+dataset rather than from Core's sources, and they ship `provenance/source.json` for the
+attribution the licence asks for. The other parts, and all five briefs, were written for
+this repository. [`task7/README.md`](task7/README.md) has their sources, the tiers, the
+admission check and their scores. `--cases examples` now runs them too; `--cases examples/task<N>` runs one task.
+
 Each sample directory is:
 
 ```

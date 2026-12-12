@@ -1,0 +1,53 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case03",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "easy",
+ "complexity": {
+  "faces": 8,
+  "edges": 18,
+  "surfaces": {
+   "cylinder": 4,
+   "plane": 4
+  },
+  "spec_numbers": 5,
+  "spec_words": 101
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "b2695c1990580bd59723d8ec5cd561528ae74ea11c29ea85926d41d5bc0855dd"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "c65b906e2ec8f93929d027dd2061e79ae53eab5dc9c540190dc0949c6ef5bdd4"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "admit_at": 0.99,
+   "how": "an independent CadQuery rebuild from input/spec.md alone, written before the reference was opened (tools/text2part/rebuilds.py), scored against gt/gt.step"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Public dataset text and geometry; provenance/source.json names the row."
+ },
+ "notes": "connecting rod. Text and reference from an Apache-2.0 dataset: see provenance/source.json and examples/task7/README.md."
+}

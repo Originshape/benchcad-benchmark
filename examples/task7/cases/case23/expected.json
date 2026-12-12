@@ -1,0 +1,65 @@
+{
+ "case": "case23",
+ "computed_on": "1bc7f26595480c77d7dda9e16c22349064bb8fe0",
+ "computed_with": {
+  "metric": "part_v1",
+  "verifier": "envs.verifiers.part:score",
+  "worktree_dirty": true
+ },
+ "env": "t7_text2part",
+ "kind": "part",
+ "metric": "part_v1",
+ "score_key": "score",
+ "orientation": "free",
+ "pose_mode": "iou24_aligned",
+ "verifier": "envs.verifiers.part:score",
+ "metric_reference": "docs/METRICS.md",
+ "tolerance": 0.0001,
+ "oracle": {
+  "submission": "gt/gt.step",
+  "score": 1.0,
+  "columns": {
+   "iou": 1.0,
+   "volume_ratio": 1.0,
+   "extent_ratios": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "seconds": 20.7,
+  "note": "the reference itself, submitted as an answer -- the top of this case's scale"
+ },
+ "round_trip": {
+  "submission": "gt/gt.step imported and re-exported with cadquery -- what a submitted program necessarily produces",
+  "score": 1.0,
+  "columns": {
+   "iou": 1.0,
+   "volume_ratio": 1.0,
+   "extent_ratios": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "seconds": 21.1,
+  "note": "the number `harness/run.py --model mock/oracle` reproduces on this case"
+ },
+ "baseline": {
+  "submission": "a solid block of the reference's bounding box, exported with cadquery",
+  "score": 0.000454,
+  "columns": {
+   "iou": 0.258142,
+   "volume_ratio": 5.426909,
+   "extent_ratios": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "seconds": 19.6,
+  "note": "the floor: what the ruler gives an answer that knows only the overall size"
+ },
+ "gt_sha256": "24fc4bc6a43ccf03589be0a7ea87f8ec05708282ab5c475f58a59c0831ccc33d",
+ "how_to_check": "uv run python tools/verify_case.py examples/task7/cases/case23 <your.step>"
+}

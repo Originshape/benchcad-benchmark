@@ -1,0 +1,61 @@
+{
+ "format": "benchcad-case/1",
+ "id": "case22",
+ "env": "t7_text2part",
+ "kind": "part",
+ "family": null,
+ "difficulty": "extreme",
+ "detail": "brief",
+ "pair": "case17",
+ "complexity": {
+  "faces": 99,
+  "edges": 264,
+  "surfaces": {
+   "cone": 3,
+   "cylinder": 14,
+   "plane": 79,
+   "torus": 3
+  },
+  "spec_numbers": 18,
+  "spec_words": 485
+ },
+ "units": "mm",
+ "synthetic": false,
+ "source": {
+  "repo": "text",
+  "split": "example"
+ },
+ "input": [
+  {
+   "path": "input/spec.md",
+   "sha256": "0da6458002ffe123aacc2d57a3e7c38144735068d6a5ca18b49c248f60947b51"
+  }
+ ],
+ "gt": [
+  {
+   "path": "gt/gt.step",
+   "sha256": "d892d66a30e0d752aa059d7ddd0f6a55928b1056786855387c04491ea541d2eb"
+  }
+ ],
+ "generator": {
+  "tool": "tools/text2part/make_cases.py"
+ },
+ "gates": {
+  "text_rebuild": {
+   "metric": "part_v1",
+   "orientation": "free",
+   "score": 1.0,
+   "rebuilds": {
+    "opus": 1.0,
+    "sonnet": 1.0
+   },
+   "admit_at": 0.99,
+   "how": "two independent CadQuery rebuilds from input/spec.md (the brief) alone, by two different models, neither of which saw the reference program, its STEP or case17's full text, each scored against gt/gt.step; the score is the lower of the two"
+  }
+ },
+ "redaction": {
+  "status": "clean",
+  "note": "Written for this repository; provenance/source.json says how."
+ },
+ "notes": "Closed centrifugal pump impeller: the brief of case17, the same part. Text written for this repository: see provenance/ and examples/task7/README.md."
+}

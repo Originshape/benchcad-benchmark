@@ -98,7 +98,7 @@ def main(argv=None) -> int:
             return False
         # the env directory is somewhere on the path (a --cases dir of
         # symlinks puts it right above the case, a bank puts cases/ between)
-        task = next((p.split("_")[0] for p in Path(r["case"]).parts if re.match(r"t[1-6](_|$)", p)), "")
+        task = next((p.split("_")[0] for p in Path(r["case"]).parts if re.match(r"t[1-7](_|$)", p)), "")
         return (not only or task in only) and (not ids or r["case_id"] in ids)
 
     todo = [r for r in recs if wanted(r)]
